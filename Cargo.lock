@@ -1054,6 +1054,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1aaf95b3e5c8f23aa320147307562d361db0ae0d51242340f558153b4eb2439b"
 
 [[package]]
+name = "dtoa"
+version = "1.0.11"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4c3cf4824e2d5f025c7b531afcb2325364084a16806f6d47fbc1f5fbd9960590"
+
+[[package]]
 name = "dunce"
 version = "1.0.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2150,7 +2156,7 @@ dependencies = [
 
 [[package]]
 name = "mmf"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "mmf-cli",
  "mmf-config",
@@ -2173,7 +2179,7 @@ dependencies = [
 
 [[package]]
 name = "mmf-aws-kms"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -2190,7 +2196,7 @@ dependencies = [
 
 [[package]]
 name = "mmf-cli"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "async-trait",
  "mmf-platform",
@@ -2206,7 +2212,7 @@ dependencies = [
 
 [[package]]
 name = "mmf-config"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "async-trait",
  "mmf-core",
@@ -2218,7 +2224,7 @@ dependencies = [
 
 [[package]]
 name = "mmf-core"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -2228,7 +2234,7 @@ dependencies = [
 
 [[package]]
 name = "mmf-data"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "async-trait",
  "mmf-core",
@@ -2242,7 +2248,7 @@ dependencies = [
 
 [[package]]
 name = "mmf-messaging"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "async-trait",
  "mmf-core",
@@ -2258,7 +2264,7 @@ dependencies = [
 
 [[package]]
 name = "mmf-ml"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "async-trait",
  "mmf-core",
@@ -2272,10 +2278,11 @@ dependencies = [
 
 [[package]]
 name = "mmf-observability"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "async-trait",
  "mmf-core",
+ "prometheus-client",
  "serde",
  "serde_json",
  "thiserror",
@@ -2285,7 +2292,7 @@ dependencies = [
 
 [[package]]
 name = "mmf-patterns"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "async-trait",
  "mmf-data",
@@ -2299,7 +2306,7 @@ dependencies = [
 
 [[package]]
 name = "mmf-platform"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "async-trait",
  "axum",
@@ -2331,7 +2338,7 @@ dependencies = [
 
 [[package]]
 name = "mmf-plugins"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "async-trait",
  "mmf-core",
@@ -2344,7 +2351,7 @@ dependencies = [
 
 [[package]]
 name = "mmf-push"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "async-trait",
  "hmac",
@@ -2362,7 +2369,7 @@ dependencies = [
 
 [[package]]
 name = "mmf-resilience"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "async-trait",
  "mmf-core",
@@ -2375,7 +2382,7 @@ dependencies = [
 
 [[package]]
 name = "mmf-runtime"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "axum",
  "http-body-util",
@@ -2388,7 +2395,7 @@ dependencies = [
 
 [[package]]
 name = "mmf-security"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "async-trait",
  "base64 0.23.1",
@@ -2416,7 +2423,7 @@ dependencies = [
 
 [[package]]
 name = "mmf-security-contracts"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "async-trait",
  "mmf-core",
@@ -2426,7 +2433,7 @@ dependencies = [
 
 [[package]]
 name = "mmf-services"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "async-trait",
  "axum",
@@ -2451,7 +2458,7 @@ dependencies = [
 
 [[package]]
 name = "mmf-testkit"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "async-trait",
  "serde",
@@ -2462,7 +2469,7 @@ dependencies = [
 
 [[package]]
 name = "mmf-workflow"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "async-trait",
  "serde",
@@ -2781,6 +2788,29 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "985e7ec9bb745e6ce6535b544d84d6cd6f7ad8bd711c398938ae983b91a766d9"
 dependencies = [
  "unicode-ident",
+]
+
+[[package]]
+name = "prometheus-client"
+version = "0.26.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f021d42d29841d029b61b45a25a7ef94feaf1d744913e59665103333a56045b8"
+dependencies = [
+ "dtoa",
+ "itoa",
+ "parking_lot",
+ "prometheus-client-derive-encode",
+]
+
+[[package]]
+name = "prometheus-client-derive-encode"
+version = "0.5.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "01e34894696ff94f64a20c2c373a6440903e9c2789a303d68ec6e6f953f890e4"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 3.0.3",
 ]
 
 [[package]]

@@ -24,6 +24,31 @@ in consumer services.
 Language-neutral fixtures in [`contracts`](contracts) define the retained
 behavior. Rust implementations execute those contracts in CI.
 
+## Metrics API in 0.2
+
+Use the native [`prometheus-client`](https://docs.rs/prometheus-client/0.26.0/prometheus_client/)
+API through `mmf_observability::prometheus_client` or
+`mmf::observability::prometheus_client`. MMF no longer implements a custom
+Prometheus registry, accumulator, or text encoder.
+
+This is a breaking removal of `MetricRegistry`, `MetricDefinition`, `MetricType`,
+and their registry-specific errors. Use upstream `Registry`, `Counter`, `Gauge`,
+`Histogram`, and `Family` directly. Counter registration uses the base name
+(`requests` produces `requests_total`); count/sum-only Summary has no direct
+replacement. Choose histogram buckets to match the measurements being collected.
+
+The old `max_series` limit, dynamic validation, registration errors, and exact
+scrape formatting are not carried forward. Services must bound label dimensions
+and validate external observations where required. Consumers using the upstream
+label derive macros need a direct `prometheus-client` dependency; regular types
+and tuple/vector labels can use the re-export.
+
+No production caller of the retired API was found in the audited ElevenID
+repositories. Existing service metrics endpoints use separate implementations;
+adopting this API at those endpoints requires a separate consumer migration.
+
+## Validation
+
 ```shell
 cargo fmt --all -- --check
 cargo clippy --locked --workspace --all-targets -- -D warnings

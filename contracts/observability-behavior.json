@@ -60,5 +60,10 @@
     "replacement": "[REDACTED]",
     "sensitive_keys": ["password", "client_secret", "authorization", "access_token", "private_key"],
     "safe_keys": ["request_id", "credential_type", "status"]
+  },
+  "prometheus_counter": {
+    "name": "mmf_requests",
+    "increment": 2,
+    "sample": "mmf_requests_total 2"
   }
 }

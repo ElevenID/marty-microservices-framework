@@ -24,6 +24,9 @@
 
 ### Removed
 
+- Breaking in 0.2: removed the custom metrics registry API in favor of native
+  `prometheus-client`. See [Metrics API in 0.2](README.md#metrics-api-in-02)
+  for removed guarantees and migration guidance.
 - Removed the frozen `marty-msf` source, packaging, examples, generated
   reports, Python-specific operations tooling, and obsolete workflows after
   consumer, parity, artifact, dual-backup, and aggregate beta gates passed.
