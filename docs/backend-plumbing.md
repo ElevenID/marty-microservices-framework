@@ -1,7 +1,8 @@
 # Backend plumbing
 
 MMF delegates metric storage and exposition to `prometheus-client` 0.26 and
-timeout/concurrency mechanics to Tower 0.5. Existing MMF public interfaces remain
+concurrency mechanics to Tower 0.5. Tokio continues to enforce deadlines and
+cooperative scheduling. Existing MMF public interfaces remain
 the integration boundary for services.
 
 ## Ownership
@@ -12,7 +13,8 @@ the integration boundary for services.
 | Prometheus 0.0.4 encoding, label and HELP escaping | `prometheus-client` |
 | Metric definitions, exact labels, registration conflicts and cardinality admission | MMF |
 | Legacy counter names and count/sum-only Summary exposition | Small MMF compatibility adapter |
-| Concurrency readiness, permit lifetime and deadline futures | Tower |
+| Concurrency readiness and permit lifetime | Tower |
+| Deadline futures and cooperative scheduling | Tokio |
 | Admission mode, timeout settings, error mapping and operational counters | MMF |
 | Retry eligibility, backoff, circuit breakers and fallback policies | MMF |
 
@@ -42,9 +44,8 @@ remain unchanged, including very small or large bounds and negative zero.
 ## Resilience compatibility
 
 `Bulkhead::execute` and `ResilienceManager::execute` retain their generic future
-and error interfaces, including borrowed and non-`Send` values. A small service
-adapter carries the operation result inside an infallible Tower response so
-middleware error bounds do not escape into the public API.
+and error interfaces, including borrowed and non-`Send` values. The concurrency
+service forwards each operation's future and result directly.
 
 Cloned bulkheads share the same concurrency capacity. Immediate rejection and
 bounded admission waits retain their existing meaning. An execution deadline
@@ -53,13 +54,18 @@ backoff and operation time. Dropping active or queued work releases its Tower
 reservation. Existing success, failure, rejection and timeout counters retain
 their MMF meanings.
 
+Tokio's timeout checks elapsed deadlines even when an operation exhausts its
+cooperative scheduling budget. Waiting admission wraps Tower readiness with
+Tokio's cooperative adapter so repeated immediate completions continue to yield
+to other tasks. These preserve the original semaphore/timeout behavior.
+
 Callers continue to supply retry eligibility. Tower integration introduces no
 automatic retry policy for issuance, signing or other side effects.
 
 ## Dependency and rollout impact
 
 The lockfile adds `prometheus-client`, `prometheus-client-derive-encode` and
-`dtoa`. Tower retains its existing version and enables `limit` and `timeout`
+`dtoa`. Tower retains its existing version and enables `limit`
 only in `mmf-resilience`. Paused-time tests enable Tokio's `test-util` as a
 development dependency. These are in-process libraries with the existing Rust
 1.95 requirement and require no additional runtime services.
@@ -68,10 +74,6 @@ The retired implementation consists of handwritten per-series numeric storage,
 histogram/count/sum accumulation, label escaping and scrape serialization, plus
 direct semaphore acquisition/permit management. MMF retains policy and the
 documented exposition compatibility adapter. No upstream fork is introduced.
-
-Against base revision `e6c5f7e`, the two production modules grow by 43 lines,
-including comments and blank lines and excluding tests. This is the cost of
-retaining the public contracts while moving the generic algorithms upstream.
 
 Language-neutral fixtures under `contracts/` and tests in the owning crates
 exercise the retained contracts. The complete workspace gate remains:
@@ -90,4 +92,5 @@ scrape endpoint and protected-operation lifecycle at the service boundary.
 - [Prometheus client 0.26.0](https://github.com/prometheus/client_rust/releases/tag/v0.26.0)
 - [Prometheus 0.0.4 encoder](https://github.com/prometheus/client_rust/blob/v0.26.0/src/encoding/prometheus_text.rs)
 - [Tower concurrency limit](https://docs.rs/tower/0.5.3/tower/limit/struct.ConcurrencyLimit.html)
-- [Tower timeout](https://docs.rs/tower/0.5.3/tower/timeout/struct.Timeout.html)
+- [Tokio timeout](https://docs.rs/tokio/1.54.1/tokio/time/fn.timeout.html)
+- [Tokio cooperative adapter](https://docs.rs/tokio/1.54.1/tokio/task/coop/fn.cooperative.html)

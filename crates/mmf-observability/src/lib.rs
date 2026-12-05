@@ -480,6 +480,8 @@ mod tests {
     #[test]
     fn prometheus_registry_enforces_type_labels_and_cardinality() {
         let registry = MetricRegistry::default();
+        let name = "mmf_requests_total";
+        let labels = |route: &str| BTreeMap::from([("route".to_owned(), route.to_owned())]);
         registry
             .register(MetricDefinition {
                 name: "requests_total".to_owned(),
@@ -491,22 +493,21 @@ mod tests {
                 max_series: 1,
             })
             .expect("register counter");
-        registry
-            .increment(
-                "mmf_requests_total",
-                BTreeMap::from([("route".to_owned(), "/health".to_owned())]),
-                2.0,
-            )
-            .expect("increment");
+        // Rejected updates must not reserve the only available series.
+        assert!(registry.increment(name, BTreeMap::new(), 1.0).is_err());
+        assert!(registry.set_gauge(name, labels("/invalid"), 1.0).is_err());
         assert!(
             registry
-                .increment(
-                    "mmf_requests_total",
-                    BTreeMap::from([("route".to_owned(), "/ready".to_owned())]),
-                    1.0,
-                )
+                .increment(name, labels("/invalid"), f64::NAN)
                 .is_err()
         );
+        registry
+            .increment(name, labels("/health"), 2.0)
+            .expect("increment");
+        assert!(matches!(
+            registry.increment(name, labels("/ready"), 1.0),
+            Err(ObservabilityError::MetricCardinalityExceeded(_))
+        ));
         let rendered = registry.render_prometheus();
         assert!(rendered.contains("# TYPE mmf_requests_total counter"));
         assert!(rendered.contains("mmf_requests_total{route=\"/health\"} 2"));

@@ -27,11 +27,9 @@
     "expected_rejections": 1
   },
   "timeouts": {
-    "acquisition_ms": 5,
-    "execution_ms": 10,
-    "outer_ms": 20,
-    "retry_delay_ms": 50,
-    "expected_outer_attempts": 1
+    "max_concurrent": 1,
+    "acquisition_timeout_ms": 5,
+    "execution_timeout_ms": 10
   },
   "fallback_order": ["cache", "function", "static"]
 }

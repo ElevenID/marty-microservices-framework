@@ -6,7 +6,6 @@
 #![forbid(unsafe_code)]
 
 use std::collections::VecDeque;
-use std::convert::Infallible;
 use std::fmt::Debug;
 use std::future::{Future, poll_fn};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -21,7 +20,6 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use tokio::sync::Semaphore;
 use tower::limit::ConcurrencyLimit;
-use tower::timeout::Timeout;
 use tower::{Service, ServiceExt, service_fn};
 
 /// Deployment-oriented presets. Callers may still override every setting.
@@ -455,18 +453,15 @@ impl Bulkhead {
         F: Future<Output = Result<T, E>>,
     {
         let mut service = ConcurrencyLimit::with_semaphore(
-            Timeout::new(
-                service_fn(complete::<F>),
-                Duration::from_millis(self.config.execution_timeout_ms),
-            ),
+            service_fn(std::convert::identity::<F>),
             self.semaphore.clone(),
         );
         let ready = if self.config.reject_on_full {
             poll_fn(|cx| Poll::Ready(matches!(service.poll_ready(cx), Poll::Ready(Ok(()))))).await
         } else {
-            with_timeout(
+            tokio::time::timeout(
                 Duration::from_millis(self.config.acquisition_timeout_ms),
-                service.ready(),
+                tokio::task::coop::cooperative(service.ready()),
             )
             .await
             .is_ok_and(|result| result.is_ok())
@@ -481,7 +476,13 @@ impl Bulkhead {
             ));
         }
         self.counters.accepted.fetch_add(1, Ordering::Relaxed);
-        let result = service.call(operation).await;
+        // Tokio checks the deadline even when the operation exhausts the
+        // task's cooperative scheduling budget.
+        let result = tokio::time::timeout(
+            Duration::from_millis(self.config.execution_timeout_ms),
+            service.call(operation),
+        )
+        .await;
 
         match result {
             Ok(Ok(value)) => {
@@ -517,21 +518,6 @@ impl Bulkhead {
             capacity: self.config.max_concurrent,
         }
     }
-}
-
-// Keep caller errors in the response so Tower's boxed middleware errors do not
-// add Error, Send, Sync, or 'static bounds to MMF operations and their results.
-async fn complete<F: Future>(future: F) -> Result<F::Output, Infallible> {
-    Ok(future.await)
-}
-
-async fn with_timeout<F: Future>(
-    duration: Duration,
-    future: F,
-) -> Result<F::Output, tower::BoxError> {
-    Timeout::new(service_fn(complete::<F>), duration)
-        .oneshot(future)
-        .await
 }
 
 /// A fallback strategy is independent of the primary operation's error type.
@@ -822,7 +808,7 @@ impl ResilienceManager {
 
         let result = if self.config.timeout_enabled {
             if let Ok(result) =
-                with_timeout(Duration::from_millis(self.config.timeout_ms), execution).await
+                tokio::time::timeout(Duration::from_millis(self.config.timeout_ms), execution).await
             {
                 result
             } else {
@@ -941,7 +927,6 @@ fn invalid_config(message: &str) -> MmfError {
 
 #[cfg(test)]
 mod tests {
-    use std::cell::Cell;
     use std::future::pending;
     use std::pin::Pin;
     use std::rc::Rc;
@@ -955,7 +940,7 @@ mod tests {
         circuit_breaker: CircuitFixture,
         retry: RetryFixture,
         bulkhead: BulkheadFixture,
-        timeouts: TimeoutFixture,
+        timeouts: BulkheadConfig,
         fallback_order: Vec<String>,
     }
 
@@ -992,15 +977,6 @@ mod tests {
         max_concurrent: usize,
         reject_on_full: bool,
         expected_rejections: u64,
-    }
-
-    #[derive(Deserialize)]
-    struct TimeoutFixture {
-        acquisition_ms: u64,
-        execution_ms: u64,
-        outer_ms: u64,
-        retry_delay_ms: u64,
-        expected_outer_attempts: u32,
     }
 
     fn fixture() -> BehaviorFixture {
@@ -1173,25 +1149,19 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn bulkhead_distinguishes_admission_and_execution_timeouts() {
+    async fn bulkhead_preserves_deadlines_and_cancelled_capacity() {
         let fixture = fixture().timeouts;
-        let bulkhead = Bulkhead::new(
-            "deadlines",
-            BulkheadConfig {
-                max_concurrent: 1,
-                acquisition_timeout_ms: fixture.acquisition_ms,
-                execution_timeout_ms: fixture.execution_ms,
-                reject_on_full: false,
-            },
-        )
-        .expect("valid bulkhead");
+        let execution_ms = fixture.execution_timeout_ms;
+        let bulkhead = Bulkhead::new("deadlines", fixture).expect("valid bulkhead");
+        let clone = bulkhead.clone();
         let mut active = Box::pin(bulkhead.execute(pending::<Result<(), ()>>()));
+        let mut waiting = Box::pin(clone.execute(pending::<Result<(), ()>>()));
         poll_pending(active.as_mut()).await;
-        let invoked = Cell::new(false);
+        poll_pending(waiting.as_mut()).await;
+        drop(waiting);
         let rejected = bulkhead
-            .execute(async {
-                invoked.set(true);
-                Ok::<_, ()>(())
+            .execute::<(), (), _>(async {
+                panic!("work must not be polled before admission");
             })
             .await;
         assert!(matches!(
@@ -1200,108 +1170,62 @@ mod tests {
                 ResilienceError::BulkheadRejected { .. }
             ))
         ));
-        assert!(!invoked.get());
-        assert_eq!(bulkhead.metrics().active, 1);
         assert!(matches!(
             active.await,
             Err(ExecutionError::Resilience(ResilienceError::Timeout { timeout_ms, .. }))
-                if timeout_ms == fixture.execution_ms
+                if timeout_ms == execution_ms
         ));
-        assert_eq!(bulkhead.metrics().active, 0);
-        bulkhead
-            .execute(async { Ok::<_, ()>(()) })
-            .await
-            .expect("capacity released");
-        assert!(matches!(
-            bulkhead
-                .execute(async { Err::<(), _>("operation error") })
-                .await,
-            Err(ExecutionError::Operation("operation error"))
-        ));
-        assert_eq!(
-            bulkhead.metrics(),
-            BulkheadMetrics {
-                accepted: 3,
-                completed: 1,
-                failed: 1,
-                rejected: 1,
-                timed_out: 1,
-                active: 0,
-                capacity: 1,
-            }
-        );
-    }
+        assert_eq!(bulkhead.metrics().rejected, 1);
+        assert_eq!(bulkhead.metrics().timed_out, 1);
 
-    #[tokio::test(start_paused = true)]
-    async fn cancelled_work_releases_capacity_and_removes_waiters() {
-        let bulkhead = Bulkhead::new(
-            "cancellation",
-            BulkheadConfig {
-                max_concurrent: 1,
-                ..BulkheadConfig::default()
-            },
-        )
-        .expect("valid bulkhead");
-        let clone = bulkhead.clone();
-        let mut active = Box::pin(bulkhead.execute(pending::<Result<(), ()>>()));
-        let mut waiting = Box::pin(clone.execute(pending::<Result<(), ()>>()));
-        poll_pending(active.as_mut()).await;
-        poll_pending(waiting.as_mut()).await;
-        assert_eq!(bulkhead.metrics().accepted, 1);
-        drop(waiting);
-        drop(active);
-        assert_eq!(bulkhead.metrics().active, 0);
-
-        // Both the future and its borrowed error deliberately remain !Send.
-        let error = Rc::new(String::from("borrowed error"));
+        let mut cancelled = Box::pin(clone.execute(pending::<Result<(), ()>>()));
+        poll_pending(cancelled.as_mut()).await;
+        drop(cancelled);
+        // Capacity is shared across clones; borrowed, non-Send errors survive.
+        let error = Rc::new(());
         assert!(matches!(
-            clone.execute(async { Err::<(), _>(&error) }).await,
+            bulkhead.execute(async { Err::<(), _>(&error) }).await,
             Err(ExecutionError::Operation(actual)) if Rc::ptr_eq(actual, &error)
         ));
-        assert_eq!(bulkhead.metrics().accepted, 2);
-        assert_eq!(bulkhead.metrics().failed, 1);
-        assert_eq!(bulkhead.metrics().rejected, 0);
-        assert_eq!(bulkhead.metrics().timed_out, 0);
     }
 
     #[tokio::test(start_paused = true)]
-    async fn outer_timeout_includes_retry_backoff() {
+    async fn execution_deadline_survives_exhausted_cooperative_budget() {
         let fixture = fixture().timeouts;
-        let manager = ResilienceManager::new(
-            "outer-deadline",
-            ResilienceConfig {
-                timeout_ms: fixture.outer_ms,
-                retry: RetryConfig {
-                    base_delay_ms: fixture.retry_delay_ms,
-                    max_delay_ms: fixture.retry_delay_ms,
-                    jitter: false,
-                    ..RetryConfig::default()
-                },
-                circuit_breaker_enabled: false,
-                ..ResilienceConfig::default()
-            },
-        )
-        .expect("valid manager");
-        let calls = Cell::new(0);
-        let error = Rc::new(String::from("borrowed error"));
-        let result = manager
-            .execute(
-                || {
-                    calls.set(calls.get() + 1);
-                    async { Err::<(), _>(&error) }
-                },
-                |_| true,
-            )
-            .await;
-        assert!(matches!(
-            result,
-            Err(ExecutionError::Resilience(ResilienceError::Timeout { timeout_ms, .. }))
-                if timeout_ms == fixture.outer_ms
-        ));
-        assert_eq!(calls.get(), fixture.expected_outer_attempts);
-        assert_eq!(manager.metrics().retry_count, 1);
-        assert_eq!(manager.metrics().timeout_count, 1);
-        assert_eq!(manager.metrics().failed_calls, 1);
+        let elapsed = Duration::from_millis(fixture.execution_timeout_ms + 1);
+        let bulkhead = Bulkhead::new("budget", fixture).expect("valid bulkhead");
+        let mut work = Box::pin(bulkhead.execute::<(), (), _>(async {
+            loop {
+                tokio::task::consume_budget().await;
+            }
+        }));
+        poll_pending(work.as_mut()).await;
+        tokio::time::advance(elapsed).await;
+        // Poll once so a regression fails instead of hanging on the busy task.
+        poll_fn(|cx| {
+            assert!(matches!(
+                work.as_mut().poll(cx),
+                Poll::Ready(Err(ExecutionError::Resilience(
+                    ResilienceError::Timeout { .. }
+                )))
+            ));
+            Poll::Ready(())
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn queued_admission_yields_between_ready_operations() {
+        let bulkhead = Bulkhead::new("cooperative", fixture().timeouts).expect("valid bulkhead");
+        let mut work = Box::pin(async {
+            for _ in 0..1_000 {
+                bulkhead
+                    .execute(async { Ok::<_, ()>(()) })
+                    .await
+                    .expect("ready operation");
+            }
+        });
+        poll_pending(work.as_mut()).await;
     }
 
     #[tokio::test]

@@ -14,7 +14,7 @@ rand.workspace = true
 serde.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
-tower = { workspace = true, features = ["limit", "timeout"] }
+tower = { workspace = true, features = ["limit"] }
 
 [dev-dependencies]
 serde_json.workspace = true
