@@ -1,8 +1,9 @@
-//! Canonical MMF observability contracts and provider-neutral implementation.
+//! Canonical MMF observability contracts with native Prometheus metrics.
 //!
-//! Provider adapters may export these records to OpenTelemetry, Prometheus,
-//! Jaeger, or platform logging, but correlation, redaction, metric semantics,
-//! SLO math, and metadata have one implementation here.
+//! MMF owns correlation, redaction, SLO math, and telemetry metadata.
+//! [`prometheus_client`] supplies metric handles, registration, storage, and
+//! encoding. Provider adapters may export telemetry records to OpenTelemetry,
+//! Jaeger, or platform logging.
 
 #![forbid(unsafe_code)]
 
@@ -11,7 +12,6 @@ mod analytics;
 mod correlation;
 mod health;
 mod instrumentation;
-mod metrics;
 mod redaction;
 mod slo;
 
@@ -23,8 +23,10 @@ pub use analytics::*;
 pub use correlation::*;
 pub use health::*;
 pub use instrumentation::*;
-pub use metrics::*;
 use mmf_core::{ErrorCode, MmfError};
+/// Native metric handles, registries, and encoders. Follow upstream naming and
+/// label conventions; callers own label cardinality.
+pub use prometheus_client;
 pub use redaction::*;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -315,25 +317,10 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 pub enum ObservabilityError {
     #[error("invalid trace context")]
     InvalidTraceContext,
-    #[error("invalid metric name: {0}")]
-    InvalidMetricName(String),
     #[error("invalid metric definition: {0}")]
     InvalidMetricDefinition(String),
-    #[error("metric is not registered: {0}")]
-    MetricNotRegistered(String),
-    #[error("metric is already registered with a different definition: {0}")]
-    MetricAlreadyRegistered(String),
-    #[error("metric type mismatch: {0}")]
-    MetricTypeMismatch(String),
     #[error("invalid metric value: {0}")]
     InvalidMetricValue(String),
-    #[error("metric label mismatch: expected {expected:?}, got {actual:?}")]
-    MetricLabelMismatch {
-        expected: BTreeSet<String>,
-        actual: BTreeSet<String>,
-    },
-    #[error("metric cardinality limit exceeded: {0}")]
-    MetricCardinalityExceeded(String),
     #[error("invalid SLO target")]
     InvalidSloTarget,
     #[error("invalid SLI measurement")]
@@ -375,6 +362,7 @@ mod tests {
         traceparent: TraceparentFixture,
         slo_cases: Vec<SloCase>,
         redaction: RedactionFixture,
+        prometheus_counter: CounterFixture,
     }
 
     #[derive(Deserialize)]
@@ -404,6 +392,13 @@ mod tests {
         replacement: String,
         sensitive_keys: Vec<String>,
         safe_keys: Vec<String>,
+    }
+
+    #[derive(Deserialize)]
+    struct CounterFixture {
+        name: String,
+        increment: u64,
+        sample: String,
     }
 
     fn fixture() -> Fixture {
@@ -478,37 +473,15 @@ mod tests {
     }
 
     #[test]
-    fn prometheus_registry_enforces_type_labels_and_cardinality() {
-        let registry = MetricRegistry::default();
-        registry
-            .register(MetricDefinition {
-                name: "requests_total".to_owned(),
-                metric_type: MetricType::Counter,
-                help: "Requests".to_owned(),
-                namespace: "mmf".to_owned(),
-                labels: ["route".to_owned()].into_iter().collect(),
-                buckets: Vec::new(),
-                max_series: 1,
-            })
-            .expect("register counter");
-        registry
-            .increment(
-                "mmf_requests_total",
-                BTreeMap::from([("route".to_owned(), "/health".to_owned())]),
-                2.0,
-            )
-            .expect("increment");
-        assert!(
-            registry
-                .increment(
-                    "mmf_requests_total",
-                    BTreeMap::from([("route".to_owned(), "/ready".to_owned())]),
-                    1.0,
-                )
-                .is_err()
-        );
-        let rendered = registry.render_prometheus();
-        assert!(rendered.contains("# TYPE mmf_requests_total counter"));
-        assert!(rendered.contains("mmf_requests_total{route=\"/health\"} 2"));
+    fn native_prometheus_counter_contract() {
+        let fixture = fixture().prometheus_counter;
+        let counter = prometheus_client::metrics::counter::Counter::<u64>::default();
+        let mut registry = prometheus_client::registry::Registry::default();
+        registry.register(fixture.name, "Requests", counter.clone());
+        counter.inc_by(fixture.increment);
+        let mut rendered = String::new();
+        prometheus_client::encoding::prometheus_text::encode(&mut rendered, &registry)
+            .expect("encode scrape");
+        assert!(rendered.lines().any(|line| line == fixture.sample));
     }
 }
