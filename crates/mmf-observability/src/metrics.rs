@@ -1,7 +1,18 @@
 use std::collections::{BTreeMap, BTreeSet};
-use std::fmt::Write;
+use std::fmt;
+use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex};
 
+use prometheus_client::collector::Collector;
+use prometheus_client::encoding::{
+    DescriptorEncoder, EncodeMetric, MetricEncoder, prometheus_text,
+};
+use prometheus_client::metrics::counter::Counter;
+use prometheus_client::metrics::family::{Family, MetricConstructor};
+use prometheus_client::metrics::gauge::Gauge;
+use prometheus_client::metrics::histogram::Histogram;
+use prometheus_client::metrics::{MetricType as PrometheusType, TypedMetric};
+use prometheus_client::registry::Registry;
 use serde::{Deserialize, Serialize};
 
 use crate::ObservabilityError;
@@ -73,68 +84,53 @@ impl MetricDefinition {
     }
 }
 
-#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
-struct SeriesKey(Vec<(String, String)>);
+type Labels = Vec<(String, String)>;
 
-impl SeriesKey {
-    fn new(
-        labels: BTreeMap<String, String>,
-        expected: &BTreeSet<String>,
-    ) -> Result<Self, ObservabilityError> {
-        let actual = labels.keys().cloned().collect::<BTreeSet<_>>();
-        if &actual != expected {
-            return Err(ObservabilityError::MetricLabelMismatch {
-                expected: expected.clone(),
-                actual,
-            });
+#[derive(Clone, Debug)]
+enum Sample {
+    Counter(Counter<f64, AtomicU64>),
+    Gauge(Gauge<f64, AtomicU64>),
+    Distribution(Histogram),
+}
+
+impl TypedMetric for Sample {}
+
+impl EncodeMetric for Sample {
+    fn encode(&self, encoder: MetricEncoder<'_>) -> Result<(), fmt::Error> {
+        match self {
+            Self::Counter(metric) => metric.encode(encoder),
+            Self::Gauge(metric) => metric.encode(encoder),
+            Self::Distribution(metric) => metric.encode(encoder),
         }
-        Ok(Self(labels.into_iter().collect()))
     }
 
-    fn render(&self, extra: Option<(&str, String)>) -> String {
-        let labels = self
-            .0
-            .iter()
-            .map(|(key, value)| format!("{key}=\"{}\"", escape_label(value)))
-            .chain(extra.map(|(key, value)| format!("{key}=\"{}\"", escape_label(&value))))
-            .collect::<Vec<_>>();
-        if labels.is_empty() {
-            String::new()
-        } else {
-            format!("{{{}}}", labels.join(","))
+    fn metric_type(&self) -> PrometheusType {
+        match self {
+            Self::Counter(_) => PrometheusType::Counter,
+            Self::Gauge(_) => PrometheusType::Gauge,
+            Self::Distribution(_) => PrometheusType::Histogram,
         }
     }
 }
 
 #[derive(Clone, Debug)]
-struct HistogramSeries {
-    buckets: Vec<u64>,
-    count: u64,
-    sum: f64,
+struct SampleConstructor {
+    metric_type: MetricType,
+    buckets: Vec<f64>,
 }
 
-#[derive(Clone, Debug)]
-enum MetricSeries {
-    Counter(BTreeMap<SeriesKey, f64>),
-    Gauge(BTreeMap<SeriesKey, f64>),
-    Histogram(BTreeMap<SeriesKey, HistogramSeries>),
-    Summary(BTreeMap<SeriesKey, (u64, f64)>),
-}
-
-impl MetricSeries {
-    fn len(&self) -> usize {
-        match self {
-            Self::Counter(series) | Self::Gauge(series) => series.len(),
-            Self::Histogram(series) => series.len(),
-            Self::Summary(series) => series.len(),
-        }
-    }
-
-    fn contains(&self, key: &SeriesKey) -> bool {
-        match self {
-            Self::Counter(series) | Self::Gauge(series) => series.contains_key(key),
-            Self::Histogram(series) => series.contains_key(key),
-            Self::Summary(series) => series.contains_key(key),
+impl MetricConstructor<Sample> for SampleConstructor {
+    fn new_metric(&self) -> Sample {
+        match self.metric_type {
+            MetricType::Counter => Sample::Counter(Counter::default()),
+            MetricType::Gauge => Sample::Gauge(Gauge::default()),
+            MetricType::Histogram => {
+                Sample::Distribution(Histogram::new(self.buckets.iter().copied()))
+            }
+            // MMF summaries expose count and sum only. An upstream histogram
+            // with no finite buckets owns both accumulators; the adapter below
+            // omits its implicit +Inf bucket from the legacy summary contract.
+            MetricType::Summary => Sample::Distribution(Histogram::new([])),
         }
     }
 }
@@ -142,31 +138,127 @@ impl MetricSeries {
 #[derive(Clone, Debug)]
 struct MetricFamily {
     definition: MetricDefinition,
-    series: MetricSeries,
+    samples: Family<Labels, Sample, SampleConstructor>,
+    series_count: usize,
 }
 
 impl MetricFamily {
     fn new(definition: MetricDefinition) -> Self {
-        let series = match definition.metric_type {
-            MetricType::Counter => MetricSeries::Counter(BTreeMap::new()),
-            MetricType::Gauge => MetricSeries::Gauge(BTreeMap::new()),
-            MetricType::Histogram => MetricSeries::Histogram(BTreeMap::new()),
-            MetricType::Summary => MetricSeries::Summary(BTreeMap::new()),
-        };
-        Self { definition, series }
+        let samples = Family::new_with_constructor(SampleConstructor {
+            metric_type: definition.metric_type,
+            buckets: definition.buckets.clone(),
+        });
+        Self {
+            definition,
+            samples,
+            series_count: 0,
+        }
     }
 
-    fn guard_cardinality(&self, key: &SeriesKey) -> Result<(), ObservabilityError> {
-        if !self.series.contains(key) && self.series.len() >= self.definition.max_series {
+    fn labels(&self, labels: BTreeMap<String, String>) -> Result<Labels, ObservabilityError> {
+        let actual = labels.keys().cloned().collect::<BTreeSet<_>>();
+        if actual != self.definition.labels {
+            return Err(ObservabilityError::MetricLabelMismatch {
+                expected: self.definition.labels.clone(),
+                actual,
+            });
+        }
+        let key = labels.into_iter().collect();
+        if self.samples.get(&key).is_none() && self.series_count >= self.definition.max_series {
             return Err(ObservabilityError::MetricCardinalityExceeded(
                 self.definition.full_name(),
             ));
         }
-        Ok(())
+        Ok(key)
+    }
+
+    fn sample(&mut self, key: &Labels) -> Sample {
+        if self.samples.get(key).is_none() {
+            self.series_count += 1;
+        }
+        self.samples.get_or_create_owned(key)
+    }
+
+    fn render(&self, output: &mut String) {
+        let mut registry = Registry::default();
+        // Collectors retain MMF's help text and descriptors before the first
+        // observation. Registry::register adds punctuation and skips empties.
+        registry.register_collector(Box::new(self.clone()));
+        let mut encoded = String::new();
+        prometheus_text::encode(&mut encoded, &registry)
+            .expect("encoding built-in metrics to a String cannot fail");
+
+        let name = self.definition.full_name();
+        let bucket_prefix = format!("{name}_bucket{{");
+        let mut bounds = self.definition.buckets.iter();
+        for line in encoded.split_terminator('\n') {
+            let line = match self.definition.metric_type {
+                MetricType::Histogram if line.starts_with(&bucket_prefix) => {
+                    // The upstream Go-compatible float format can change the
+                    // identity of very small/large `le` labels. Retain MMF's
+                    // existing finite bound spelling without re-encoding any
+                    // caller-provided labels.
+                    let (labels, bound) = line
+                        .rsplit_once("le=\"")
+                        .expect("upstream histogram buckets include a final le label");
+                    let (bound, suffix) = bound
+                        .split_once('"')
+                        .expect("upstream histogram bounds are quoted");
+                    if bound == "+Inf" {
+                        bounds = self.definition.buckets.iter();
+                        line
+                    } else {
+                        // The upstream encoder emits the configured bounds in
+                        // order for each series, followed by its +Inf bucket.
+                        let bound = bounds
+                            .next()
+                            .expect("upstream histogram preserves configured bucket order");
+                        output.push_str(labels);
+                        output.push_str("le=\"");
+                        output.push_str(&bound.to_string());
+                        output.push('"');
+                        suffix
+                    }
+                }
+                MetricType::Summary if line.starts_with(&bucket_prefix) => continue,
+                MetricType::Counter | MetricType::Summary if line.starts_with("# TYPE ") => {
+                    output.push_str("# TYPE ");
+                    output.push_str(&name);
+                    if self.definition.metric_type == MetricType::Counter {
+                        " counter"
+                    } else {
+                        " summary"
+                    }
+                }
+                _ => line,
+            };
+            output.push_str(line);
+            output.push('\n');
+        }
     }
 }
 
-/// Provider-neutral registry with Prometheus exposition and cardinality limits.
+impl Collector for MetricFamily {
+    fn encode(&self, mut encoder: DescriptorEncoder<'_>) -> Result<(), fmt::Error> {
+        let metric_type = match self.definition.metric_type {
+            // MMF accepts complete counter names, including names without
+            // _total. Unknown suppresses automatic suffixing; render restores
+            // the counter TYPE without rewriting any sample identifiers.
+            MetricType::Counter => PrometheusType::Unknown,
+            MetricType::Gauge => PrometheusType::Gauge,
+            MetricType::Histogram | MetricType::Summary => PrometheusType::Histogram,
+        };
+        self.samples.encode(encoder.encode_descriptor(
+            &self.definition.full_name(),
+            &self.definition.help,
+            None,
+            metric_type,
+        )?)
+    }
+}
+
+/// Provider-neutral metric definitions and cardinality policy, backed by
+/// `prometheus-client` storage and Prometheus 0.0.4 encoding.
 #[derive(Clone, Debug, Default)]
 pub struct MetricRegistry {
     families: Arc<Mutex<BTreeMap<String, MetricFamily>>>,
@@ -201,12 +293,11 @@ impl MetricRegistry {
         if family.definition.metric_type != MetricType::Counter {
             return Err(ObservabilityError::MetricTypeMismatch(name.to_owned()));
         }
-        let key = SeriesKey::new(labels, &family.definition.labels)?;
-        family.guard_cardinality(&key)?;
-        let MetricSeries::Counter(series) = &mut family.series else {
+        let key = family.labels(labels)?;
+        let Sample::Counter(counter) = family.sample(&key) else {
             unreachable!("metric type and storage are constructed together")
         };
-        *series.entry(key).or_default() += amount;
+        counter.inc_by(amount);
         Ok(())
     }
 
@@ -224,12 +315,11 @@ impl MetricRegistry {
         if family.definition.metric_type != MetricType::Gauge {
             return Err(ObservabilityError::MetricTypeMismatch(name.to_owned()));
         }
-        let key = SeriesKey::new(labels, &family.definition.labels)?;
-        family.guard_cardinality(&key)?;
-        let MetricSeries::Gauge(series) = &mut family.series else {
+        let key = family.labels(labels)?;
+        let Sample::Gauge(gauge) = family.sample(&key) else {
             unreachable!("metric type and storage are constructed together")
         };
-        series.insert(key, value);
+        gauge.set(value);
         Ok(())
     }
 
@@ -244,84 +334,27 @@ impl MetricRegistry {
         }
         let mut families = self.lock_families();
         let family = family_mut(&mut families, name)?;
-        let key = SeriesKey::new(labels, &family.definition.labels)?;
-        family.guard_cardinality(&key)?;
-        match &mut family.series {
-            MetricSeries::Histogram(series) => {
-                let entry = series.entry(key).or_insert_with(|| HistogramSeries {
-                    buckets: vec![0; family.definition.buckets.len()],
-                    count: 0,
-                    sum: 0.0,
-                });
-                for (count, upper_bound) in entry.buckets.iter_mut().zip(&family.definition.buckets)
-                {
-                    if value <= *upper_bound {
-                        *count = count.saturating_add(1);
-                    }
-                }
-                entry.count = entry.count.saturating_add(1);
-                entry.sum += value;
-            }
-            MetricSeries::Summary(series) => {
-                let entry = series.entry(key).or_default();
-                entry.0 = entry.0.saturating_add(1);
-                entry.1 += value;
-            }
-            MetricSeries::Counter(_) | MetricSeries::Gauge(_) => {
-                return Err(ObservabilityError::MetricTypeMismatch(name.to_owned()));
-            }
+        let key = family.labels(labels)?;
+        if !matches!(
+            family.definition.metric_type,
+            MetricType::Histogram | MetricType::Summary
+        ) {
+            return Err(ObservabilityError::MetricTypeMismatch(name.to_owned()));
         }
+        let Sample::Distribution(distribution) = family.sample(&key) else {
+            unreachable!("metric type and storage are constructed together")
+        };
+        distribution.observe(value);
         Ok(())
     }
 
+    /// Encode a Prometheus 0.0.4 scrape. Series order is unspecified.
     #[must_use]
     pub fn render_prometheus(&self) -> String {
         let families = self.lock_families();
         let mut output = String::new();
-        for (name, family) in families.iter() {
-            let metric_type = match family.definition.metric_type {
-                MetricType::Counter => "counter",
-                MetricType::Gauge => "gauge",
-                MetricType::Histogram => "histogram",
-                MetricType::Summary => "summary",
-            };
-            let _ = writeln!(output, "# HELP {name} {}", family.definition.help);
-            let _ = writeln!(output, "# TYPE {name} {metric_type}");
-            match &family.series {
-                MetricSeries::Counter(series) | MetricSeries::Gauge(series) => {
-                    for (key, value) in series {
-                        let _ = writeln!(output, "{name}{} {value}", key.render(None));
-                    }
-                }
-                MetricSeries::Histogram(series) => {
-                    for (key, value) in series {
-                        for (upper_bound, count) in
-                            family.definition.buckets.iter().zip(&value.buckets)
-                        {
-                            let _ = writeln!(
-                                output,
-                                "{name}_bucket{} {count}",
-                                key.render(Some(("le", upper_bound.to_string())))
-                            );
-                        }
-                        let _ = writeln!(
-                            output,
-                            "{name}_bucket{} {}",
-                            key.render(Some(("le", "+Inf".to_owned()))),
-                            value.count
-                        );
-                        let _ = writeln!(output, "{name}_sum{} {}", key.render(None), value.sum);
-                        let _ =
-                            writeln!(output, "{name}_count{} {}", key.render(None), value.count);
-                    }
-                }
-                MetricSeries::Summary(series) => {
-                    for (key, (count, sum)) in series {
-                        let _ = writeln!(output, "{name}_sum{} {sum}", key.render(None));
-                        let _ = writeln!(output, "{name}_count{} {count}", key.render(None));
-                    }
-                }
-            }
+        for family in families.values() {
+            family.render(&mut output);
         }
         output
     }
@@ -356,11 +389,4 @@ fn valid_label_name(name: &str) -> bool {
         (byte.is_ascii_alphabetic() || byte == b'_')
             && bytes.all(|item| item.is_ascii_alphanumeric() || item == b'_')
     })
-}
-
-fn escape_label(value: &str) -> String {
-    value
-        .replace('\\', "\\\\")
-        .replace('\n', "\\n")
-        .replace('"', "\\\"")
 }

@@ -26,5 +26,12 @@
     "reject_on_full": true,
     "expected_rejections": 1
   },
+  "timeouts": {
+    "acquisition_ms": 5,
+    "execution_ms": 10,
+    "outer_ms": 20,
+    "retry_delay_ms": 50,
+    "expected_outer_attempts": 1
+  },
   "fallback_order": ["cache", "function", "static"]
 }

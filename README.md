@@ -24,6 +24,9 @@ in consumer services.
 Language-neutral fixtures in [`contracts`](contracts) define the retained
 behavior. Rust implementations execute those contracts in CI.
 
+[Backend plumbing](docs/backend-plumbing.md) describes the Prometheus and Tower
+implementations behind MMF's metrics, timeout and concurrency interfaces.
+
 ```shell
 cargo fmt --all -- --check
 cargo clippy --locked --workspace --all-targets -- -D warnings

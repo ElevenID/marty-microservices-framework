@@ -1,0 +1,142 @@
+{
+  "schema_version": 1,
+  "cases": [
+    {
+      "definition": {
+        "name": "requests_total", "namespace": "mmf", "metric_type": "counter",
+        "help": "Requests\\total\nsecond line\r",
+        "labels": ["route"], "buckets": [], "max_series": 2
+      },
+      "updates": [{"value": 1.25, "labels": {"route": "quote\"\\\nline\r# TYPE requests_total counter"}}, {"value": 0.75, "labels": {"route": "quote\"\\\nline\r# TYPE requests_total counter"}}],
+      "expected_descriptors": ["# HELP mmf_requests_total Requests\\\\total\\nsecond line\r", "# TYPE mmf_requests_total counter"],
+      "expected_samples": {
+        "mmf_requests_total{route=\"quote\\\"\\\\\\nline\r# TYPE requests_total counter\"}": 2
+      }
+    },
+    {
+      "definition": {
+        "name": "load", "namespace": "mmf", "metric_type": "gauge",
+        "help": "Observed values",
+        "labels": [], "buckets": [], "max_series": 2
+      },
+      "updates": [{"value": 1.5, "labels": {}}, {"value": -2.25, "labels": {}}],
+      "expected_descriptors": ["# HELP mmf_load Observed values", "# TYPE mmf_load gauge"],
+      "expected_samples": {
+        "mmf_load": -2.25
+      }
+    },
+    {
+      "definition": {
+        "name": "duration", "namespace": "mmf", "metric_type": "histogram",
+        "help": "Observed values",
+        "labels": ["route"], "buckets": [0, 0.5, 1], "max_series": 2
+      },
+      "updates": [{"value": -0.5, "labels": {"route": "/issue"}}, {"value": 0, "labels": {"route": "/issue"}}, {"value": 0.5, "labels": {"route": "/issue"}}, {"value": 1, "labels": {"route": "/issue"}}, {"value": 2, "labels": {"route": "/issue"}}],
+      "expected_descriptors": ["# HELP mmf_duration Observed values", "# TYPE mmf_duration histogram"],
+      "expected_samples": {
+        "mmf_duration_bucket{route=\"/issue\",le=\"0\"}": 2,
+        "mmf_duration_bucket{route=\"/issue\",le=\"0.5\"}": 3,
+        "mmf_duration_bucket{route=\"/issue\",le=\"1\"}": 4,
+        "mmf_duration_bucket{route=\"/issue\",le=\"+Inf\"}": 5,
+        "mmf_duration_sum{route=\"/issue\"}": 3,
+        "mmf_duration_count{route=\"/issue\"}": 5
+      }
+    },
+    {
+      "definition": {
+        "name": "duration_summary", "namespace": "mmf", "metric_type": "summary",
+        "help": "Observed values",
+        "labels": [], "buckets": [], "max_series": 2
+      },
+      "updates": [{"value": -1.5, "labels": {}}, {"value": 0.5, "labels": {}}, {"value": 5, "labels": {}}],
+      "expected_descriptors": ["# HELP mmf_duration_summary Observed values", "# TYPE mmf_duration_summary summary"],
+      "expected_samples": {
+        "mmf_duration_summary_sum": 4,
+        "mmf_duration_summary_count": 3
+      }
+    },
+    {
+      "definition": {
+        "name": "empty", "namespace": "mmf", "metric_type": "summary",
+        "help": "Observed values",
+        "labels": [], "buckets": [], "max_series": 2
+      },
+      "updates": [],
+      "expected_descriptors": ["# HELP mmf_empty Observed values", "# TYPE mmf_empty summary"],
+      "expected_samples": {}
+    },
+    {
+      "definition": {
+        "name": "events", "namespace": "", "metric_type": "counter",
+        "help": "Observed values",
+        "labels": ["route"], "buckets": [], "max_series": 2
+      },
+      "updates": [{"value": 1, "labels": {"route": "events_total_total"}}],
+      "expected_descriptors": ["# HELP events Observed values", "# TYPE events counter"],
+      "expected_samples": {
+        "events{route=\"events_total_total\"}": 1
+      }
+    },
+    {
+      "definition": {
+        "name": "events_total", "namespace": "", "metric_type": "counter",
+        "help": "Observed values",
+        "labels": ["route"], "buckets": [], "max_series": 2
+      },
+      "updates": [{"value": 2, "labels": {"route": "events_total_total"}}],
+      "expected_descriptors": ["# HELP events_total Observed values", "# TYPE events_total counter"],
+      "expected_samples": {
+        "events_total{route=\"events_total_total\"}": 2
+      }
+    },
+    {
+      "definition": {
+        "name": "events_total_total", "namespace": "", "metric_type": "counter",
+        "help": "Observed values",
+        "labels": ["route"], "buckets": [], "max_series": 2
+      },
+      "updates": [{"value": 3, "labels": {"route": "events_total_total"}}],
+      "expected_descriptors": ["# HELP events_total_total Observed values", "# TYPE events_total_total counter"],
+      "expected_samples": {
+        "events_total_total{route=\"events_total_total\"}": 3
+      }
+    },
+    {
+      "definition": {
+        "name": "_total", "namespace": "", "metric_type": "counter",
+        "help": "Observed values",
+        "labels": ["route"], "buckets": [], "max_series": 2
+      },
+      "updates": [{"value": 4, "labels": {"route": "events_total_total"}}],
+      "expected_descriptors": ["# HELP _total Observed values", "# TYPE _total counter"],
+      "expected_samples": {
+        "_total{route=\"events_total_total\"}": 4
+      }
+    },
+    {
+      "definition": {
+        "name": "edge_bounds", "namespace": "mmf", "metric_type": "histogram",
+        "help": "Observed values",
+        "labels": ["route"], "buckets": [-0.0, 1e-05, 1000000, 1e+20], "max_series": 2
+      },
+      "updates": [{"value": 1e-05, "labels": {"route": "one"}}, {"value": 1e-05, "labels": {"route": "two"}}],
+      "expected_descriptors": ["# HELP mmf_edge_bounds Observed values", "# TYPE mmf_edge_bounds histogram"],
+      "expected_samples": {
+        "mmf_edge_bounds_bucket{route=\"one\",le=\"-0\"}": 0,
+        "mmf_edge_bounds_bucket{route=\"one\",le=\"0.00001\"}": 1,
+        "mmf_edge_bounds_bucket{route=\"one\",le=\"1000000\"}": 1,
+        "mmf_edge_bounds_bucket{route=\"one\",le=\"100000000000000000000\"}": 1,
+        "mmf_edge_bounds_bucket{route=\"one\",le=\"+Inf\"}": 1,
+        "mmf_edge_bounds_sum{route=\"one\"}": 1e-05,
+        "mmf_edge_bounds_count{route=\"one\"}": 1,
+        "mmf_edge_bounds_bucket{route=\"two\",le=\"-0\"}": 0,
+        "mmf_edge_bounds_bucket{route=\"two\",le=\"0.00001\"}": 1,
+        "mmf_edge_bounds_bucket{route=\"two\",le=\"1000000\"}": 1,
+        "mmf_edge_bounds_bucket{route=\"two\",le=\"100000000000000000000\"}": 1,
+        "mmf_edge_bounds_bucket{route=\"two\",le=\"+Inf\"}": 1,
+        "mmf_edge_bounds_sum{route=\"two\"}": 1e-05,
+        "mmf_edge_bounds_count{route=\"two\"}": 1
+      }
+    }
+  ]
+}
