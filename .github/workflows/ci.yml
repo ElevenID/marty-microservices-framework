@@ -16,9 +16,16 @@ permissions:
   contents: read
 
 jobs:
-  rust:
-    name: Rust platform
+  rust-qualification:
+    name: Rust platform checks (${{ matrix.lane }})
     runs-on: ubuntu-26.04
+    env:
+      CARGO_PROFILE_DEV_DEBUG: "line-tables-only"
+      CARGO_PROFILE_TEST_DEBUG: "line-tables-only"
+    strategy:
+      fail-fast: false
+      matrix:
+        lane: [workspace, aws-kms]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -28,8 +35,10 @@ jobs:
           toolchain: 1.95.0
           components: clippy,rustfmt
       - name: Check formatting
+        if: matrix.lane == 'workspace'
         run: cargo fmt --all -- --check
       - name: Prevent duplicate crypto generations in the default workspace graph
+        if: matrix.lane == 'workspace'
         shell: bash
         run: |
           duplicates="$(cargo tree --locked --workspace -d -e normal --target all --depth 0)"
@@ -38,10 +47,13 @@ jobs:
             exit 1
           fi
       - name: Lint workspace
+        if: matrix.lane == 'workspace'
         run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - name: Check security without optional implementations
+        if: matrix.lane == 'workspace'
         run: cargo check --locked -p mmf-security --no-default-features
       - name: Keep optional security dependencies out of the lean graph
+        if: matrix.lane == 'workspace'
         shell: bash
         run: |
           graph="$(cargo tree --locked -p mmf-security --no-default-features --target all -e normal,build --prefix none)"
@@ -50,6 +62,7 @@ jobs:
             exit 1
           fi
       - name: Keep session ECDH curves free of signing defaults
+        if: matrix.lane == 'workspace'
         shell: bash
         run: |
           cargo check --locked -p mmf-security --no-default-features --features session-ecdh
@@ -59,8 +72,10 @@ jobs:
             exit 1
           fi
       - name: Check platform without Redis
+        if: matrix.lane == 'workspace'
         run: cargo check --locked -p mmf-platform --no-default-features
       - name: Keep Redis out of the lean platform graph
+        if: matrix.lane == 'workspace'
         shell: bash
         run: |
           graph="$(cargo tree --locked -p mmf-platform --no-default-features --target all -e normal,build --prefix none)"
@@ -69,6 +84,7 @@ jobs:
             exit 1
           fi
       - name: Keep CLI lean and facade complete
+        if: matrix.lane == 'workspace'
         shell: bash
         run: |
           cargo check --locked -p mmf-cli
@@ -83,10 +99,24 @@ jobs:
             exit 1
           fi
       - name: Test workspace and retirement guards
+        if: matrix.lane == 'workspace'
         run: cargo test --locked --workspace
       - name: Check optional AWS KMS operations and keyless TLS
+        if: matrix.lane == 'aws-kms'
         run: |
           cargo clippy --locked -p mmf-aws-kms --features sdk --all-targets -- -D warnings
           cargo clippy --locked -p mmf-platform --no-default-features --features aws-kms --all-targets -- -D warnings
           cargo test --locked -p mmf-aws-kms --features sdk
           cargo test --locked -p mmf-platform --no-default-features --features aws-kms
+
+  rust:
+    name: Rust platform
+    if: always()
+    needs: rust-qualification
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - name: Require workspace and optional KMS checks
+        env:
+          RUST_QUALIFICATION: ${{ needs.rust-qualification.result }}
+        run: test "$RUST_QUALIFICATION" = success
