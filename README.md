@@ -24,6 +24,11 @@ in consumer services.
 Language-neutral fixtures in [`contracts`](contracts) define the retained
 behavior. Rust implementations execute those contracts in CI.
 
+Ubuntu 26.04 AMD64 CI runs the default workspace checks and optional AWS KMS
+and keyless TLS checks in parallel. The required Rust platform check waits
+for both. The optional checks exercise the Framework adapter and its test
+fixtures.
+
 ## Metrics API in 0.2
 
 Use the native [`prometheus-client`](https://docs.rs/prometheus-client/0.26.0/prometheus_client/)
