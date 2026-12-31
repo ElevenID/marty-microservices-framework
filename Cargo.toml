@@ -112,4 +112,4 @@ missing_errors_doc = "allow"
 # Remove both patches when compatible releases are published.
 [patch.crates-io]
 apalis-core = { git = "https://github.com/ElevenID/apalis.git", rev = "38ffda5253dba1383300c0cf47a14e2e50413393" }
-apalis-postgres = { git = "https://github.com/ElevenID/apalis-postgres.git", rev = "22c3fed49edd9baa3e58180399a15729f544242f" }
+apalis-postgres = { git = "https://github.com/ElevenID/apalis-postgres.git", rev = "e8678e05197591cc456d5216367c2917e038ec4f" }

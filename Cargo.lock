@@ -60,7 +60,7 @@ dependencies = [
 [[package]]
 name = "apalis-postgres"
 version = "1.3.0"
-source = "git+https://github.com/ElevenID/apalis-postgres.git?rev=22c3fed49edd9baa3e58180399a15729f544242f#22c3fed49edd9baa3e58180399a15729f544242f"
+source = "git+https://github.com/ElevenID/apalis-postgres.git?rev=e8678e05197591cc456d5216367c2917e038ec4f#e8678e05197591cc456d5216367c2917e038ec4f"
 dependencies = [
  "apalis-codec",
  "apalis-core",

@@ -224,3 +224,98 @@ async fn native_priority_scheduling_and_retry_exhaustion_contract() {
     );
     tx.rollback().await.expect("rollback fixtures");
 }
+
+#[tokio::test]
+#[ignore = "requires a disposable PostgreSQL database; see docs/apalis-migration.md"]
+async fn native_global_id_lease_and_replay_contract() {
+    use apalis_postgres::{GlobalIdempotencyKey, RunAtMillis};
+    use std::time::Duration;
+    let url = std::env::var("MMF_APALIS_TEST_URL").expect("disposable PostgreSQL URL required");
+    let pool = PgPool::connect(&url).await.expect("connect");
+    PostgresStorage::<()>::setup(&pool)
+        .await
+        .expect("migrations");
+    let queue = format!("mmf-apalis-global-{}", uuid::Uuid::new_v4());
+    let worker = WorkerContext::new(&queue);
+    let config = Config::default()
+        .queue(&queue)
+        .batch_size(1)
+        .claim_timeout(Duration::from_secs(60));
+    let mut tx = pool.begin().await.expect("transaction");
+    sqlx::query(
+        "INSERT INTO apalis.workers (id, worker_type, storage_name) VALUES ($1,$1,'postgres')",
+    )
+    .bind(&queue)
+    .execute(&mut *tx)
+    .await
+    .expect("worker fixture");
+    let task = || {
+        TaskBuilder::new(b"canonical message".to_vec())
+            .data(GlobalIdempotencyKey(queue.clone()))
+            .data(RunAtMillis(1_001))
+            .max_attempts(1)
+            .build()
+    };
+    queries::push_tasks(&mut *tx, &queue, vec![task()])
+        .await
+        .expect("enqueue");
+    let mut duplicate = tx.begin().await.expect("savepoint");
+    assert!(
+        queries::push_tasks(&mut *duplicate, &format!("{queue}-other"), vec![task()])
+            .await
+            .is_err()
+    );
+    duplicate.rollback().await.expect("rollback");
+    let first = queries::fetch_next(&mut *tx, &config, &worker)
+        .await
+        .expect("claim");
+    assert_eq!(
+        first[0].ctx().data().get::<RunAtMillis>(),
+        Some(&RunAtMillis(1_001))
+    );
+    let first = claim(&first[0]);
+    sqlx::query(
+        "UPDATE apalis.jobs SET claim_expires_at=clock_timestamp()-interval '1 second' WHERE id=$1",
+    )
+    .bind(first.task_id.to_string())
+    .execute(&mut *tx)
+    .await
+    .expect("expire claim");
+    assert_eq!(
+        queries::handle_results(&mut *tx, &[acknowledgement(&first, 1)], &queue)
+            .await
+            .expect("stale ack"),
+        0
+    );
+    assert!(
+        queries::fetch_next(&mut *tx, &config, &worker)
+            .await
+            .expect("recover exhausted claim")
+            .is_empty()
+    );
+    assert!(
+        queries::retry_exhausted(&mut *tx, &queue, &first.task_id)
+            .await
+            .expect("replay")
+    );
+    let second = queries::fetch_next(&mut *tx, &config, &worker)
+        .await
+        .expect("reclaim");
+    assert_eq!(second[0].args, b"canonical message");
+    let second = claim(&second[0]);
+    assert_eq!(first.task_id, second.task_id);
+    assert_ne!(first.claim_token, second.claim_token);
+    assert_eq!(
+        queries::handle_results(&mut *tx, &[acknowledgement(&first, 1)], &queue)
+            .await
+            .expect("stale ack"),
+        0
+    );
+    assert_eq!(
+        queries::handle_results(&mut *tx, &[acknowledgement(&second, 1)], &queue)
+            .await
+            .expect("current ack"),
+        1
+    );
+    tx.rollback().await.expect("rollback fixtures");
+}
