@@ -40,7 +40,7 @@ dependencies = [
 [[package]]
 name = "apalis-core"
 version = "1.5.0"
-source = "git+https://github.com/ElevenID/apalis.git?rev=bee547344b91926c82acdfde062a9a001ee27c35#bee547344b91926c82acdfde062a9a001ee27c35"
+source = "git+https://github.com/ElevenID/apalis.git?rev=38ffda5253dba1383300c0cf47a14e2e50413393#38ffda5253dba1383300c0cf47a14e2e50413393"
 dependencies = [
  "futures-channel",
  "futures-core",
@@ -60,7 +60,7 @@ dependencies = [
 [[package]]
 name = "apalis-postgres"
 version = "1.3.0"
-source = "git+https://github.com/ElevenID/apalis-postgres.git?rev=3a1b0a31d53ea02b7454dfed2dab452901fe40a0#3a1b0a31d53ea02b7454dfed2dab452901fe40a0"
+source = "git+https://github.com/ElevenID/apalis-postgres.git?rev=22c3fed49edd9baa3e58180399a15729f544242f#22c3fed49edd9baa3e58180399a15729f544242f"
 dependencies = [
  "apalis-codec",
  "apalis-core",
