@@ -24,7 +24,8 @@ lived at this path.
 | Configuration and secrets | `mmf-config` | layered configuration, hosting, secret expiry, and fail-closed provider contracts |
 | Data, cache, and migrations | `mmf-data` | serialization, TTL, sorted set, lease, read-model, SQL, and Redis contracts |
 | Messaging, events, inbox, and outbox | `mmf-messaging` | routing, ordering, scheduling, retry, DLQ, replay, fencing, and PostgreSQL contracts |
-| Workflow, saga, CQRS, and event sourcing | `mmf-workflow`, `mmf-patterns` | dependency, retry, timeout, compensation, concurrency, snapshot, and 2PC contracts |
+| CQRS and event sourcing | `mmf-patterns` | concurrency, snapshot, and 2PC contracts |
+| Technical workflows | Apalis Workflow | use native stepped and graph workflows; Marty domain sagas are not implicitly replaced |
 | Security, identity, sessions, and policy | `mmf-security` | JWT, OAuth/OIDC, MFA, mTLS, session, rate-limit, Cedar, tenant, workload, and authorization contracts |
 | Observability and SLOs | `mmf-observability` | correlation, trace context, redaction, metrics, SLO, health, alert, and analytics contracts |
 | Resilience and performance | `mmf-resilience`, `mmf-testkit` | retry, backoff, circuit, bulkhead, fallback, load, fault, and cleanup contracts |

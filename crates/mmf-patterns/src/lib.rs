@@ -1,8 +1,7 @@
 //! Canonical reusable consistency patterns for MMF.
 //!
 //! Delivery/outbox logic stays in `mmf-messaging`, read-model storage stays in
-//! `mmf-data`, and saga state stays in `mmf-workflow`. This crate composes those
-//! owners instead of creating parallel implementations.
+//! `mmf-data`. Use native Apalis Workflow directly for technical workflows.
 
 #![forbid(unsafe_code)]
 
@@ -17,9 +16,6 @@ pub use cqrs::*;
 pub use event_sourcing::*;
 pub use mmf_data::{Filter, InMemoryReadModelStore, ReadModelQuery, ReadModelStore, SortOrder};
 pub use mmf_messaging::{DeadLetter, Message, MessageStatus, OutboxEntry};
-pub use mmf_workflow::{
-    SagaDefinition, SagaStepDefinition, WorkflowDefinition, WorkflowExecution, WorkflowStatus,
-};
 pub use transactions::*;
 
 use serde::{Deserialize, Serialize};

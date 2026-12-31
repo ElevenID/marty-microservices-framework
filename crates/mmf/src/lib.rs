@@ -18,7 +18,6 @@ pub use mmf_runtime as runtime;
 pub use mmf_security as security;
 pub use mmf_services as services;
 pub use mmf_testkit as testkit;
-pub use mmf_workflow as workflow;
 
 #[cfg(test)]
 mod tests {

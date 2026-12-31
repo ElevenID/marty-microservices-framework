@@ -2245,7 +2245,6 @@ dependencies = [
  "mmf-security",
  "mmf-services",
  "mmf-testkit",
- "mmf-workflow",
 ]
 
 [[package]]
@@ -2371,7 +2370,6 @@ dependencies = [
  "async-trait",
  "mmf-data",
  "mmf-messaging",
- "mmf-workflow",
  "serde",
  "serde_json",
  "thiserror",
@@ -2532,17 +2530,6 @@ dependencies = [
 
 [[package]]
 name = "mmf-testkit"
-version = "0.2.0"
-dependencies = [
- "async-trait",
- "serde",
- "serde_json",
- "thiserror",
- "tokio",
-]
-
-[[package]]
-name = "mmf-workflow"
 version = "0.2.0"
 dependencies = [
  "async-trait",
