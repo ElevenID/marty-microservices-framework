@@ -60,7 +60,7 @@ dependencies = [
 [[package]]
 name = "apalis-postgres"
 version = "1.3.0"
-source = "git+https://github.com/ElevenID/apalis-postgres.git?rev=e8678e05197591cc456d5216367c2917e038ec4f#e8678e05197591cc456d5216367c2917e038ec4f"
+source = "git+https://github.com/ElevenID/apalis-postgres.git?rev=f2d211fc0dd7617e70c10299ba3ed5f45bf249ed#f2d211fc0dd7617e70c10299ba3ed5f45bf249ed"
 dependencies = [
  "apalis-codec",
  "apalis-core",
@@ -2332,6 +2332,7 @@ dependencies = [
  "sqlx",
  "thiserror",
  "tokio",
+ "tower",
  "uuid",
 ]
 

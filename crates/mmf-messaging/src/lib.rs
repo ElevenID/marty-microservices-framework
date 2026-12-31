@@ -17,6 +17,11 @@ mod postgres_outbox;
 mod routing;
 mod store;
 
+#[cfg(feature = "postgres")]
+pub use apalis_postgres::PgTaskId as OutboxTaskId;
+/// Native administration and replay APIs for the Apalis-backed outbox.
+#[cfg(feature = "postgres")]
+pub use apalis_postgres::queries as outbox_queries;
 pub use event::*;
 pub use memory::*;
 pub use model::*;

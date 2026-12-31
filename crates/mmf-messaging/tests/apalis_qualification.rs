@@ -240,7 +240,7 @@ async fn native_global_id_lease_and_replay_contract() {
     let config = Config::default()
         .queue(&queue)
         .batch_size(1)
-        .claim_timeout(Duration::from_secs(60));
+        .claim_timeout(Duration::from_mins(1));
     let mut tx = pool.begin().await.expect("transaction");
     sqlx::query(
         "INSERT INTO apalis.workers (id, worker_type, storage_name) VALUES ($1,$1,'postgres')",

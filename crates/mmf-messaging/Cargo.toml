@@ -9,9 +9,9 @@ version.workspace = true
 
 [features]
 default = []
-postgres = ["dep:sqlx"]
-# Qualification only; no production queue or worker is switched by this feature.
-apalis-qualification = ["postgres", "dep:apalis-core", "dep:apalis-postgres"]
+postgres = ["dep:sqlx", "dep:apalis-core", "dep:apalis-postgres", "dep:tower"]
+# Retain the existing qualification-test feature name.
+apalis-qualification = ["postgres"]
 
 [dependencies]
 apalis-core = { version = "1.1.1", optional = true, default-features = false }
@@ -25,7 +25,12 @@ serde_json.workspace = true
 sqlx = { workspace = true, optional = true }
 thiserror.workspace = true
 tokio.workspace = true
+tower = { workspace = true, optional = true, features = ["limit"] }
 uuid.workspace = true
 
 [lints]
 workspace = true
+
+[[example]]
+name = "migrate_apalis_outbox"
+required-features = ["postgres"]
