@@ -15,7 +15,7 @@ use async_trait::async_trait;
 pub use cqrs::*;
 pub use event_sourcing::*;
 pub use mmf_data::{Filter, InMemoryReadModelStore, ReadModelQuery, ReadModelStore, SortOrder};
-pub use mmf_messaging::{DeadLetter, Message, MessageStatus, OutboxEntry};
+pub use mmf_messaging::{Message, MessageStatus};
 pub use transactions::*;
 
 use serde::{Deserialize, Serialize};

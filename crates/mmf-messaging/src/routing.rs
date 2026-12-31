@@ -132,3 +132,12 @@ impl Router {
 }
 
 pub use mmf_core::wildcard_matches;
+
+/// Stable routing partition retained for native outbox metadata.
+#[must_use]
+pub fn stable_partition(key: &str, partition_count: u32) -> u32 {
+    let hash = key.as_bytes().iter().fold(2_166_136_261_u32, |hash, byte| {
+        (hash ^ u32::from(*byte)).wrapping_mul(16_777_619)
+    });
+    hash % partition_count.max(1)
+}

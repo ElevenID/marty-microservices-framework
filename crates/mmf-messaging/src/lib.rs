@@ -15,7 +15,6 @@ mod ports;
 #[cfg(feature = "postgres")]
 mod postgres_outbox;
 mod routing;
-mod store;
 
 #[cfg(feature = "postgres")]
 pub use apalis_postgres::PgTaskId as OutboxTaskId;
@@ -30,7 +29,6 @@ pub use ports::*;
 #[cfg(feature = "postgres")]
 pub use postgres_outbox::*;
 pub use routing::*;
-pub use store::*;
 
 use mmf_core::{ErrorCode, MmfError};
 use thiserror::Error;
@@ -92,19 +90,6 @@ mod tests {
         message_state: MessageStateCase,
         routing: RoutingCase,
         pattern_recommendations: Vec<PatternCase>,
-        leased_outbox: LeasedOutboxCase,
-    }
-
-    #[derive(Deserialize)]
-    struct LeasedOutboxCase {
-        first_claim_at_ms: u64,
-        lease_duration_ms: u64,
-        reclaim_at_ms: u64,
-        first_attempt: u32,
-        reclaimed_attempt: u32,
-        stale_worker_rejected: bool,
-        completed_status: MessageStatus,
-        expired_status: MessageStatus,
     }
 
     #[derive(Deserialize)]
@@ -259,68 +244,9 @@ mod tests {
     }
 
     #[test]
-    fn outbox_inbox_and_dead_letter_are_fail_closed() {
-        let mut store = InMemoryDeliveryStore::default();
-        let partition = store.enqueue(message("one", "events"), 8).expect("enqueue");
-        assert_eq!(partition, stable_partition("account-1", 8));
-        assert!(matches!(
-            store.enqueue(message("one", "events"), 8),
-            Err(MessagingError::Duplicate(_))
-        ));
-        store.begin_inbox("one", 1).expect("begin inbox");
-        assert!(matches!(
-            store.begin_inbox("one", 2),
-            Err(MessagingError::Duplicate(_))
-        ));
-        for attempt in 0..4 {
-            store.mark_processing("one").expect("processing");
-            let status = store
-                .mark_failed("one", "unavailable", Some(attempt + 10), attempt + 1)
-                .expect("failure transition");
-            if attempt < 3 {
-                assert_eq!(status, MessageStatus::Retry);
-            } else {
-                assert_eq!(status, MessageStatus::DeadLetter);
-            }
-        }
-        assert_eq!(store.dead_letters().len(), 1);
-        assert!(store.requeue_dead_letter("one").expect("requeue"));
-    }
-
-    #[test]
-    fn leased_outbox_recovers_without_accepting_stale_workers() {
-        let case = fixture().leased_outbox;
-        let mut store = InMemoryDeliveryStore::default();
-        store.enqueue(message("leased", "callbacks"), 1).unwrap();
-        let first = store
-            .claim_due(case.first_claim_at_ms, case.lease_duration_ms, 1, None)
-            .unwrap()
-            .pop()
-            .unwrap();
-        assert_eq!(first.attempt_count, case.first_attempt);
-        let first_token = first.lease_token.unwrap();
-
-        let reclaimed = store
-            .claim_due(case.reclaim_at_ms, case.lease_duration_ms, 1, None)
-            .unwrap()
-            .pop()
-            .unwrap();
-        assert_eq!(reclaimed.attempt_count, case.reclaimed_attempt);
-        let reclaimed_token = reclaimed.lease_token.unwrap();
-        let stale = store.mark_processed_by_lease("leased", &first_token, case.reclaim_at_ms);
-        assert_eq!(stale.is_err(), case.stale_worker_rejected);
-        store
-            .mark_processed_by_lease("leased", &reclaimed_token, case.reclaim_at_ms)
-            .unwrap();
-        assert_eq!(store.entry("leased").unwrap().status, case.completed_status);
-
-        let mut expiring = message("expiring", "callbacks");
-        expiring.metadata.expires_at_ms = Some(case.first_claim_at_ms);
-        store.enqueue(expiring, 1).unwrap();
-        assert_eq!(store.scrub_expired(case.reclaim_at_ms), 1);
-        let expired = store.entry("expiring").unwrap();
-        assert_eq!(expired.status, case.expired_status);
-        assert_eq!(expired.message.payload, serde_json::Value::Null);
+    fn native_outbox_partition_routing_is_stable() {
+        assert_eq!(stable_partition("account-1", 1), 0);
+        assert_eq!(stable_partition("account-1", 8), 6);
     }
 
     #[tokio::test]
