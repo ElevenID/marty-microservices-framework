@@ -13,7 +13,6 @@ pub enum ServiceTemplate {
     FastapiService,
     ApiGatewayService,
     ConfigService,
-    SagaOrchestrator,
     ServiceDiscovery,
     ApiVersioning,
     GrpcService,
@@ -28,7 +27,6 @@ impl ServiceTemplate {
             "fastapi-service" | "fastapi" => Ok(Self::FastapiService),
             "api-gateway-service" | "api-gateway" => Ok(Self::ApiGatewayService),
             "config-service" | "config" => Ok(Self::ConfigService),
-            "saga-orchestrator" | "saga" => Ok(Self::SagaOrchestrator),
             "service-discovery" | "discovery" => Ok(Self::ServiceDiscovery),
             "api-versioning" => Ok(Self::ApiVersioning),
             "grpc-service" | "grpc" => Ok(Self::GrpcService),
@@ -45,7 +43,6 @@ impl ServiceTemplate {
             Self::FastapiService => "fastapi-service",
             Self::ApiGatewayService => "api-gateway-service",
             Self::ConfigService => "config-service",
-            Self::SagaOrchestrator => "saga-orchestrator",
             Self::ServiceDiscovery => "service-discovery",
             Self::ApiVersioning => "api-versioning",
             Self::GrpcService => "grpc-service",
@@ -62,7 +59,6 @@ impl ServiceTemplate {
             | Self::ConfigService
             | Self::ServiceDiscovery
             | Self::ApiVersioning => TemplateCategory::Infrastructure,
-            Self::SagaOrchestrator => TemplateCategory::Workflow,
             _ => TemplateCategory::Service,
         }
     }
@@ -103,7 +99,6 @@ pub fn builtin_templates() -> Vec<TemplateDescriptor> {
         ServiceTemplate::FastapiService,
         ServiceTemplate::ApiGatewayService,
         ServiceTemplate::ConfigService,
-        ServiceTemplate::SagaOrchestrator,
         ServiceTemplate::ServiceDiscovery,
         ServiceTemplate::ApiVersioning,
         ServiceTemplate::GrpcService,
@@ -472,7 +467,6 @@ fn template_description(template: ServiceTemplate) -> &'static str {
             "API gateway with routing, rate limiting, and security"
         }
         ServiceTemplate::ConfigService => "Centralized configuration and secret-reference service",
-        ServiceTemplate::SagaOrchestrator => "Durable distributed-workflow coordinator",
         ServiceTemplate::ServiceDiscovery => "Service registration and discovery endpoint",
         ServiceTemplate::ApiVersioning => "Versioned API and behavioral contract service",
         ServiceTemplate::GrpcService => "Typed gRPC service with health and observability",
@@ -488,7 +482,6 @@ fn template_dependencies(template: ServiceTemplate) -> Vec<String> {
     let capability = match template {
         ServiceTemplate::ApiGatewayService | ServiceTemplate::ServiceDiscovery => "mmf-platform",
         ServiceTemplate::ConfigService => "mmf-config",
-        ServiceTemplate::SagaOrchestrator => "mmf-workflow",
         ServiceTemplate::ApiVersioning => "mmf-cli",
         ServiceTemplate::GrpcService | ServiceTemplate::HybridService => "mmf-runtime",
         _ => "mmf",
@@ -518,9 +511,6 @@ fn library_source(config: &ProjectConfig, names: &ProjectNames) -> String {
         ServiceTemplate::ApiGatewayService => "pub type RouteRegistry = mmf::platform::RouteTable;",
         ServiceTemplate::ConfigService => {
             "pub type ConfigurationRegistry = mmf::config::LayeredConfig;"
-        }
-        ServiceTemplate::SagaOrchestrator => {
-            "pub type SagaCoordinator = mmf::workflow::InMemoryWorkflowRepository;"
         }
         ServiceTemplate::ServiceDiscovery => {
             "pub type ServiceRegistry = mmf::platform::InMemoryRegistry;"

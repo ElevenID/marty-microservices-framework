@@ -19,7 +19,6 @@ members = [
     "crates/mmf-security-contracts",
     "crates/mmf-services",
     "crates/mmf-testkit",
-    "crates/mmf-workflow",
 ]
 resolver = "2"
 
@@ -61,7 +60,6 @@ mmf-security = { version = "0.2.0", path = "crates/mmf-security", default-featur
 mmf-security-contracts = { version = "0.2.0", path = "crates/mmf-security-contracts" }
 mmf-services = { version = "0.2.0", path = "crates/mmf-services" }
 mmf-testkit = { version = "0.2.0", path = "crates/mmf-testkit" }
-mmf-workflow = { version = "0.2.0", path = "crates/mmf-workflow" }
 rand = "0.10"
 regex = "1"
 reqwest = { version = "0.13", default-features = false, features = ["rustls", "stream"] }
@@ -107,3 +105,9 @@ debug = "full"
 all = { level = "deny", priority = -1 }
 pedantic = { level = "deny", priority = -1 }
 missing_errors_doc = "allow"
+
+# Qualification-only pins pending the two upstream claim-fencing contributions.
+# Remove both patches when compatible releases are published.
+[patch.crates-io]
+apalis-core = { git = "https://github.com/ElevenID/apalis.git", rev = "38ffda5253dba1383300c0cf47a14e2e50413393" }
+apalis-postgres = { git = "https://github.com/ElevenID/apalis-postgres.git", rev = "ea5eab08bed1e1c9d794c52612fcb4530c345b19" }

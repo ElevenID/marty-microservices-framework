@@ -24,6 +24,17 @@
 
 ### Removed
 
+- Breaking: retired the in-memory outbox scheduler and its legacy entry/dead-letter
+  types, after Flow switched to native Apalis. Use native PostgreSQL jobs for
+  durable delivery, fencing, retries and replay; the independent in-memory
+  message transport and native routing partition function remain available.
+
+- Breaking: removed the unused `mmf-workflow` crate, generic workflow/saga
+  state machine, facade/re-exports and saga CLI scaffold. Use native
+  `apalis-workflow` directly for technical workflows and keep business
+  compensation semantics in their domain owner. Callback retry timing migrates
+  to the existing resilience policy; no compatibility engine is retained.
+
 - Breaking in 0.2: removed the custom metrics registry API in favor of native
   `prometheus-client`. See [Metrics API in 0.2](README.md#metrics-api-in-02)
   for removed guarantees and migration guidance.
