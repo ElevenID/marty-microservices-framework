@@ -52,11 +52,10 @@ A scrubbed terminal record is now eligible for terminal cleanup.
 ## Fresh installation
 
 Call the existing store `migrate()` before enqueuing or starting the worker.
-This creates Apalis schema/migrations/extensions and the independent MMF inbox
-only. The obsolete schema is kept as a test fixture, not a production migration.
+This creates the Apalis schema and native migrations plus the independent MMF inbox. Fresh installations use the extension-free fork baseline. The obsolete schema is kept as a test fixture, not a production migration.
 When an old outbox table exists, startup fails with an explicit cutover
 instruction. Apply only with a database role authorized to create the required
-schema/extensions and migrate data.
+schema and migrate data; fresh setup does not require extensions or CREATE on public. Existing Apalis hstore metadata is upgraded in place to JSONB without removing shared extensions.
 
 ## Existing installation: explicit cutover
 
@@ -109,12 +108,12 @@ cargo test --locked -p mmf-messaging --features postgres \
   --test postgres_outbox_behavior -- --ignored --test-threads=1 --nocapture
 ```
 
-Live PostgreSQL 18.7: 15 fork library tests, three native MMF qualification
+Live PostgreSQL 18.7: 16 fork library tests, three native MMF qualification
 tests, seven MMF unit tests and two production adapter tests passed. Adapter
 tests exercise real native-worker delivery/retry, transaction rollback,
 deduplication, inbox, explicit cutover with legacy state and atomic rollback
 on collision. Remaining: downstream root pin/lockfile and acceptance updates,
-restricted-role deployment qualification, process-crash/sustained-load and
-production cutover rehearsal. The generic in-memory store and domain inbox
-remain independent. Evaluate apalis-workflow separately; Marty protocol flow
+full downstream restricted-role acceptance, process-crash/sustained-load and
+production cutover rehearsal. The native fork was qualified under a restricted role without pgcrypto or hstore. The generic in-memory store and domain inbox
+remain independent. See [workflow adoption decision](apalis-workflow-adoption.md); Marty protocol flow
 orchestration, approvals, delegation and authorization are not a generic DAG.

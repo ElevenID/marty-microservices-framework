@@ -136,6 +136,9 @@ impl PostgresOutboxStore {
         labels
             .insert("message_type", &message.message_type)
             .map_err(storage)?;
+        if let Some(tenant_id) = &message.metadata.tenant_id {
+            labels.insert("tenant_id", tenant_id).map_err(storage)?;
+        }
         let payload = serde_json::to_vec(&message)
             .map_err(|e| MessagingError::Serialization(e.to_string()))?;
         let expiry = message.metadata.expires_at_ms;

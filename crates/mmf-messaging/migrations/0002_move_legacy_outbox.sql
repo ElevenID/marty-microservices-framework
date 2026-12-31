@@ -18,7 +18,7 @@ SELECT apalis.generate_ulid(), 'mmf.outbox/' || source_service,
         ELSE attempt_count END,
     max_attempts,
     to_timestamp(GREATEST(COALESCE(scheduled_at_ms,0),COALESCE(next_attempt_at_ms,0))::double precision/1000),
-    priority, hstore('message_type',message->>'message_type'), message_id,
+    priority, jsonb_strip_nulls(jsonb_build_object('message_type',message->>'message_type','tenant_id',tenant_id)), message_id,
     partition::text, lpad(created_at_ms::text,20,'0') || ':' || message_id,
     to_timestamp(expires_at_ms::double precision/1000),
     CASE WHEN expires_at_ms IS NOT NULL THEN convert_to(
