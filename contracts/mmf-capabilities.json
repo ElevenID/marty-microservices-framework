@@ -7,7 +7,6 @@
     {"id": "service-runtime", "owner": "mmf-runtime", "status": "native-active"},
     {"id": "data-cache-migrations", "owner": "mmf-data", "status": "native-active"},
     {"id": "messaging-events-outbox", "owner": "mmf-messaging", "status": "native-active"},
-    {"id": "durable-workflow-saga", "owner": "mmf-workflow", "status": "native-active"},
     {"id": "cqrs-event-sourcing", "owner": "mmf-patterns", "status": "native-active"},
     {"id": "security-identity-policy", "owner": "mmf-security", "status": "native-active"},
     {"id": "observability-slo", "owner": "mmf-observability", "status": "native-active"},

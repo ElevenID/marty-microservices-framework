@@ -12,8 +12,8 @@ in consumer services.
   deployment models.
 - `mmf-security`, `mmf-data`, and `mmf-messaging` own reusable security,
   persistence, caching, event, inbox, outbox, and transport behavior.
-- `mmf-observability`, `mmf-resilience`, and `mmf-workflow` own cross-cutting
-  runtime behavior.
+- `mmf-observability` and `mmf-resilience` own cross-cutting runtime behavior.
+  Technical workflows use Apalis Workflow directly.
 - `mmf-plugins`, `mmf-services`, `mmf-push`, `mmf-ml`, `mmf-patterns`,
   `mmf-testkit`, and `mmf-cli` provide higher-level capabilities and tooling.
 - `mmf` is the facade crate; it does not contain a second implementation.

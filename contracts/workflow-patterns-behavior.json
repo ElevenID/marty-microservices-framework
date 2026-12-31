@@ -1,14 +1,5 @@
 {
   "schema_version": 1,
-  "workflow": {
-    "definition_id": "order-fulfillment",
-    "execution_id": "workflow-1",
-    "correlation_id": "correlation-1",
-    "steps": ["reserve", "charge", "notify"],
-    "retry_delay_ms": 1000,
-    "compensation_order": ["charge", "reserve"],
-    "terminal_status": "compensated"
-  },
   "event_stream": {
     "stream_id": "Order-order-1",
     "event_types": ["OrderCreated", "OrderPaid"],

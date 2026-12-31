@@ -19,7 +19,6 @@ members = [
     "crates/mmf-security-contracts",
     "crates/mmf-services",
     "crates/mmf-testkit",
-    "crates/mmf-workflow",
 ]
 resolver = "2"
 
@@ -61,7 +60,6 @@ mmf-security = { version = "0.2.0", path = "crates/mmf-security", default-featur
 mmf-security-contracts = { version = "0.2.0", path = "crates/mmf-security-contracts" }
 mmf-services = { version = "0.2.0", path = "crates/mmf-services" }
 mmf-testkit = { version = "0.2.0", path = "crates/mmf-testkit" }
-mmf-workflow = { version = "0.2.0", path = "crates/mmf-workflow" }
 rand = "0.10"
 regex = "1"
 reqwest = { version = "0.13", default-features = false, features = ["rustls", "stream"] }
