@@ -14,7 +14,7 @@ jobs:
       CARGO_INCREMENTAL: '0'
       MMF_POSTGRES_TEST_URL: postgres://postgres:postgres@127.0.0.1:5432/marty_passport_bureau_test
       MMF_APALIS_TEST_URL: postgres://postgres:postgres@127.0.0.1:5432/marty_passport_bureau_test
-      DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/marty_passport_bureau_test
+      SQLX_OFFLINE: "true"
     services:
       postgres:
         image: postgres:15-alpine@sha256:fceb6f86328c36f2438fae3b851b0cc57c4a7e69a58c866d9ce24281f2cf0c9c
