@@ -47,8 +47,6 @@ pub enum MessagingError {
     Duplicate(String),
     #[error("message could not be routed: {0}")]
     Unroutable(String),
-    #[error("message version conflict: expected {expected}, actual {actual}")]
-    VersionConflict { expected: u64, actual: u64 },
     #[error("message delivery lease is no longer owned: {0}")]
     LeaseConflict(String),
     #[error("messaging operation is unsupported by the selected backend: {0}")]
@@ -62,9 +60,7 @@ impl From<MessagingError> for MmfError {
         let code = match &error {
             MessagingError::InvalidConfiguration(_) => ErrorCode::Configuration,
             MessagingError::BackendUnavailable(_) => ErrorCode::DependencyUnavailable,
-            MessagingError::Duplicate(_)
-            | MessagingError::VersionConflict { .. }
-            | MessagingError::LeaseConflict(_) => ErrorCode::Conflict,
+            MessagingError::Duplicate(_) | MessagingError::LeaseConflict(_) => ErrorCode::Conflict,
             MessagingError::Expired | MessagingError::Unroutable(_) => ErrorCode::InvalidState,
             MessagingError::Unsupported(_)
             | MessagingError::Serialization(_)

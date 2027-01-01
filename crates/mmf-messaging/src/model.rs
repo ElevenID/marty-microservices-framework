@@ -88,16 +88,6 @@ pub enum EventKind {
     Notification,
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum SerializationFormat {
-    Json,
-    Cbor,
-    MessagePack,
-    Avro,
-    Protobuf,
-}
-
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct MessageMetadata {
     pub message_id: String,
