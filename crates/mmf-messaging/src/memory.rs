@@ -4,9 +4,8 @@ use std::sync::Mutex;
 use async_trait::async_trait;
 
 use crate::{
-    BackendType, DeliveryGuarantee, Message, MessageStatus, MessageTransport, MessagingConfig,
-    MessagingError, MessagingHealth, MessagingPattern, Subscription, TransportCapabilities,
-    TransportFeature,
+    BackendType, Message, MessageConsumer, MessageStatus, MessageTransport, MessagingConfig,
+    MessagingError, MessagingHealth, Subscription,
 };
 
 struct QueueState {
@@ -145,6 +144,23 @@ impl MessageTransport for MemoryTransport {
         results
     }
 
+    async fn health(&self) -> Result<MessagingHealth, MessagingError> {
+        let state = self.lock()?;
+        let pending_messages = state.queues.values().map(|queue| queue.pending.len()).sum();
+        Ok(MessagingHealth {
+            connected: state.connected,
+            backend: "memory".into(),
+            subscriptions: state.queues.len(),
+            pending_messages,
+            pending_outbox: 0,
+            dead_letters: state.dead_letters.len(),
+            details: Vec::new(),
+        })
+    }
+}
+
+#[async_trait]
+impl MessageConsumer for MemoryTransport {
     async fn subscribe(&self, subscription: Subscription) -> Result<(), MessagingError> {
         if subscription.id.trim().is_empty() || subscription.topic.trim().is_empty() {
             return Err(MessagingError::InvalidConfiguration(
@@ -232,42 +248,5 @@ impl MessageTransport for MemoryTransport {
             state.dead_letters.push(message);
         }
         Ok(())
-    }
-
-    fn capabilities(&self) -> TransportCapabilities {
-        TransportCapabilities {
-            patterns: vec![
-                MessagingPattern::PublishSubscribe,
-                MessagingPattern::WorkQueue,
-                MessagingPattern::Routing,
-                MessagingPattern::PointToPoint,
-                MessagingPattern::Broadcast,
-            ],
-            delivery_guarantees: vec![
-                DeliveryGuarantee::AtMostOnce,
-                DeliveryGuarantee::AtLeastOnce,
-            ],
-            features: [
-                TransportFeature::Ordering,
-                TransportFeature::Scheduling,
-                TransportFeature::BatchPublish,
-            ]
-            .into(),
-            maximum_message_bytes: self.config.max_message_bytes,
-        }
-    }
-
-    async fn health(&self) -> Result<MessagingHealth, MessagingError> {
-        let state = self.lock()?;
-        let pending_messages = state.queues.values().map(|queue| queue.pending.len()).sum();
-        Ok(MessagingHealth {
-            connected: state.connected,
-            backend: "memory".into(),
-            subscriptions: state.queues.len(),
-            pending_messages,
-            pending_outbox: 0,
-            dead_letters: state.dead_letters.len(),
-            details: Vec::new(),
-        })
     }
 }

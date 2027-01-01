@@ -5,9 +5,10 @@ use std::{collections::BTreeMap, sync::Arc, time::Duration};
 use tokio::sync::watch;
 
 use mmf_messaging::{
-    DeliveryGuarantee, EventFilter, EventKind, MemoryTransport, Message, MessageMetadata,
-    MessagePriority, MessageStatus, MessageTransport, MessagingConfig, MessagingPattern,
-    OutboxDispatcherConfig, PostgresOutboxStore, Subscription, run_outbox_dispatcher,
+    DeliveryGuarantee, EventFilter, EventKind, MemoryTransport, Message, MessageConsumer,
+    MessageMetadata, MessagePriority, MessageStatus, MessageTransport, MessagingConfig,
+    MessagingPattern, OutboxDispatcherConfig, PostgresOutboxStore, Subscription,
+    run_outbox_dispatcher,
 };
 use serde_json::json;
 use sqlx::postgres::PgPoolOptions;

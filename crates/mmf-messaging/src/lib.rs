@@ -49,8 +49,6 @@ pub enum MessagingError {
     Unroutable(String),
     #[error("message delivery lease is no longer owned: {0}")]
     LeaseConflict(String),
-    #[error("messaging operation is unsupported by the selected backend: {0}")]
-    Unsupported(String),
     #[error("messaging storage failed: {0}")]
     Storage(String),
 }
@@ -62,9 +60,9 @@ impl From<MessagingError> for MmfError {
             MessagingError::BackendUnavailable(_) => ErrorCode::DependencyUnavailable,
             MessagingError::Duplicate(_) | MessagingError::LeaseConflict(_) => ErrorCode::Conflict,
             MessagingError::Expired | MessagingError::Unroutable(_) => ErrorCode::InvalidState,
-            MessagingError::Unsupported(_)
-            | MessagingError::Serialization(_)
-            | MessagingError::Storage(_) => ErrorCode::InvalidInput,
+            MessagingError::Serialization(_) | MessagingError::Storage(_) => {
+                ErrorCode::InvalidInput
+            }
         };
         MmfError::new(code, error.to_string())
     }
