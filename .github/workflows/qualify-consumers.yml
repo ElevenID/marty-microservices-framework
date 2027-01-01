@@ -1,0 +1,39 @@
+name: Qualify MMF messaging consumer split
+on:
+  push:
+    branches: [qualify/consumer-a6cc9925]
+permissions:
+  contents: read
+jobs:
+  messaging:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    env:
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_INCREMENTAL: '0'
+      MMF_POSTGRES_TEST_URL: postgres://postgres:postgres@127.0.0.1:5432/marty_passport_bureau_test
+      MMF_APALIS_TEST_URL: postgres://postgres:postgres@127.0.0.1:5432/marty_passport_bureau_test
+      DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/marty_passport_bureau_test
+    services:
+      postgres:
+        image: postgres:15-alpine@sha256:fceb6f86328c36f2438fae3b851b0cc57c4a7e69a58c866d9ce24281f2cf0c9c
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: marty_passport_bureau_test
+        ports: [5432:5432]
+        options: --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
+        with:
+          toolchain: 1.95.0
+          components: clippy,rustfmt
+      - run: cargo fmt --all -- --check
+        if: always()
+      - run: cargo test --locked -p mmf-messaging --features apalis-qualification --tests -- --include-ignored --test-threads=1
+        if: success() || failure()
+      - run: cargo clippy --locked -p mmf-messaging --features apalis-qualification --tests -- -D warnings
+        if: success() || failure()
