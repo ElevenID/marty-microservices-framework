@@ -266,7 +266,11 @@ mod tests {
         transport.publish(normal).await.expect("normal publish");
         let mut critical = message("critical", "events");
         critical.priority = MessagePriority::Critical;
-        transport.publish(critical).await.expect("critical publish");
+        transport
+            .publish(critical.clone())
+            .await
+            .expect("critical publish");
+        transport.publish(critical).await.expect("repeat ID");
         let first = transport.poll("users", 10, 1).await.expect("first poll");
         assert_eq!(first.len(), 1);
         assert_eq!(first[0].metadata.message_id, "critical");
@@ -274,12 +278,30 @@ mod tests {
             .acknowledge("users", "critical")
             .await
             .expect("acknowledge");
+        assert_eq!(
+            transport
+                .poll("users", 10, 1)
+                .await
+                .expect("poll repeat")
+                .len(),
+            1
+        );
+        transport
+            .acknowledge("users", "critical")
+            .await
+            .expect("ack repeat");
         let second = transport.poll("users", 10, 5).await.expect("second poll");
         assert_eq!(second.len(), 1);
         transport
             .reject("users", second[0].clone(), false, "invalid", 5)
             .await
             .expect("reject");
+        assert!(
+            transport
+                .reject("users", second[0].clone(), false, "again", 5)
+                .await
+                .is_err()
+        );
         assert_eq!(transport.dead_letters().len(), 1);
     }
 
