@@ -4,9 +4,9 @@ use std::sync::Mutex;
 use async_trait::async_trait;
 
 use crate::{
-    BackendType, DeliveryGuarantee, JsonMessageSerializer, Message, MessageSerializer,
-    MessageStatus, MessageTransport, MessagingConfig, MessagingError, MessagingHealth,
-    MessagingPattern, Subscription, TransportCapabilities, TransportFeature,
+    BackendType, DeliveryGuarantee, Message, MessageStatus, MessageTransport, MessagingConfig,
+    MessagingError, MessagingHealth, MessagingPattern, Subscription, TransportCapabilities,
+    TransportFeature,
 };
 
 #[derive(Default)]
@@ -80,7 +80,9 @@ impl MessageTransport for MemoryTransport {
     }
 
     async fn publish(&self, mut message: Message) -> Result<(), MessagingError> {
-        let payload_size = JsonMessageSerializer.serialize(&message)?.len();
+        let payload_size = serde_json::to_vec(&message)
+            .map_err(|error| MessagingError::Serialization(error.to_string()))?
+            .len();
         if payload_size > self.config.max_message_bytes {
             return Err(MessagingError::InvalidConfiguration(format!(
                 "message size {payload_size} exceeds limit {}",
