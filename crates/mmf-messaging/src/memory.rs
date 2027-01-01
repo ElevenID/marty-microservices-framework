@@ -1,19 +1,17 @@
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Mutex;
 
 use async_trait::async_trait;
 
 use crate::{
-    BackendType, DeliveryGuarantee, JsonMessageSerializer, Message, MessageSerializer,
-    MessageStatus, MessageTransport, MessagingConfig, MessagingError, MessagingHealth,
-    MessagingPattern, Subscription, TransportCapabilities, TransportFeature,
+    BackendType, Message, MessageConsumer, MessageStatus, MessageTransport, MessagingConfig,
+    MessagingError, MessagingHealth, Subscription,
 };
 
-#[derive(Default)]
 struct QueueState {
-    subscription: Option<Subscription>,
-    pending: VecDeque<Message>,
-    inflight: BTreeMap<String, Message>,
+    subscription: Subscription,
+    pending: Vec<Message>,
+    inflight: BTreeSet<String>,
 }
 
 #[derive(Default)]
@@ -21,6 +19,28 @@ struct MemoryState {
     connected: bool,
     queues: BTreeMap<String, QueueState>,
     dead_letters: Vec<Message>,
+}
+
+impl MemoryState {
+    fn queue(&mut self, subscription_id: &str) -> Result<&mut QueueState, MessagingError> {
+        self.queues.get_mut(subscription_id).ok_or_else(|| {
+            MessagingError::InvalidConfiguration(format!("unknown subscription {subscription_id}"))
+        })
+    }
+
+    fn finish(
+        &mut self,
+        subscription_id: &str,
+        message_id: &str,
+    ) -> Result<&mut QueueState, MessagingError> {
+        let queue = self.queue(subscription_id)?;
+        if !queue.inflight.remove(message_id) {
+            return Err(MessagingError::InvalidConfiguration(format!(
+                "message {message_id} is not in flight"
+            )));
+        }
+        Ok(queue)
+    }
 }
 
 pub struct MemoryTransport {
@@ -48,9 +68,10 @@ impl MemoryTransport {
             .map_err(|error| MessagingError::Storage(error.to_string()))
     }
 
-    fn ensure_connected(state: &MemoryState) -> Result<(), MessagingError> {
+    fn connected(&self) -> Result<std::sync::MutexGuard<'_, MemoryState>, MessagingError> {
+        let state = self.lock()?;
         if state.connected {
-            Ok(())
+            Ok(state)
         } else {
             Err(MessagingError::BackendUnavailable(
                 "memory transport is disconnected".into(),
@@ -80,26 +101,26 @@ impl MessageTransport for MemoryTransport {
     }
 
     async fn publish(&self, mut message: Message) -> Result<(), MessagingError> {
-        let payload_size = JsonMessageSerializer.serialize(&message)?.len();
+        let payload_size = serde_json::to_vec(&message)
+            .map_err(|error| MessagingError::Serialization(error.to_string()))?
+            .len();
         if payload_size > self.config.max_message_bytes {
             return Err(MessagingError::InvalidConfiguration(format!(
                 "message size {payload_size} exceeds limit {}",
                 self.config.max_message_bytes
             )));
         }
-        let mut state = self.lock()?;
-        Self::ensure_connected(&state)?;
+        let mut state = self.connected()?;
         if message.topic.is_empty() {
             message.topic.clone_from(&self.config.default_topic);
         }
         message.status = MessageStatus::Pending;
         let mut delivered = 0;
         for queue in state.queues.values_mut() {
-            if let Some(subscription) = &queue.subscription
-                && subscription.topic == message.topic
-                && subscription.filter.matches(&message)
+            if queue.subscription.topic == message.topic
+                && queue.subscription.filter.matches(&message)
             {
-                queue.pending.push_back(message.clone());
+                queue.pending.push(message.clone());
                 delivered += 1;
             }
         }
@@ -123,139 +144,6 @@ impl MessageTransport for MemoryTransport {
         results
     }
 
-    async fn subscribe(&self, subscription: Subscription) -> Result<(), MessagingError> {
-        if subscription.id.trim().is_empty() || subscription.topic.trim().is_empty() {
-            return Err(MessagingError::InvalidConfiguration(
-                "subscription id and topic are required".into(),
-            ));
-        }
-        let mut state = self.lock()?;
-        Self::ensure_connected(&state)?;
-        if state.queues.contains_key(&subscription.id) {
-            return Err(MessagingError::Duplicate(subscription.id));
-        }
-        state.queues.insert(
-            subscription.id.clone(),
-            QueueState {
-                subscription: Some(subscription),
-                ..QueueState::default()
-            },
-        );
-        Ok(())
-    }
-
-    async fn unsubscribe(&self, subscription_id: &str) -> Result<bool, MessagingError> {
-        let mut state = self.lock()?;
-        Self::ensure_connected(&state)?;
-        Ok(state.queues.remove(subscription_id).is_some())
-    }
-
-    async fn poll(
-        &self,
-        subscription_id: &str,
-        limit: usize,
-        now_ms: u64,
-    ) -> Result<Vec<Message>, MessagingError> {
-        let mut state = self.lock()?;
-        Self::ensure_connected(&state)?;
-        let queue = state.queues.get_mut(subscription_id).ok_or_else(|| {
-            MessagingError::InvalidConfiguration(format!("unknown subscription {subscription_id}"))
-        })?;
-        let mut candidates: Vec<_> = queue.pending.drain(..).collect();
-        candidates.sort_by(|left, right| {
-            right.priority.cmp(&left.priority).then(
-                left.metadata
-                    .created_at_ms
-                    .cmp(&right.metadata.created_at_ms),
-            )
-        });
-        let mut ready = Vec::new();
-        for mut message in candidates {
-            if ready.len() >= limit || !message.metadata.is_due(now_ms) {
-                queue.pending.push_back(message);
-            } else if !message.metadata.is_expired(now_ms) {
-                message.status = MessageStatus::Processing;
-                queue
-                    .inflight
-                    .insert(message.metadata.message_id.clone(), message.clone());
-                ready.push(message);
-            }
-        }
-        Ok(ready)
-    }
-
-    async fn acknowledge(
-        &self,
-        subscription_id: &str,
-        message_id: &str,
-    ) -> Result<(), MessagingError> {
-        let mut state = self.lock()?;
-        Self::ensure_connected(&state)?;
-        let queue = state.queues.get_mut(subscription_id).ok_or_else(|| {
-            MessagingError::InvalidConfiguration(format!("unknown subscription {subscription_id}"))
-        })?;
-        queue.inflight.remove(message_id).ok_or_else(|| {
-            MessagingError::InvalidConfiguration(format!("message {message_id} is not in flight"))
-        })?;
-        Ok(())
-    }
-
-    async fn reject(
-        &self,
-        subscription_id: &str,
-        mut message: Message,
-        requeue: bool,
-        reason: &str,
-        now_ms: u64,
-    ) -> Result<(), MessagingError> {
-        let mut state = self.lock()?;
-        Self::ensure_connected(&state)?;
-        let queue = state.queues.get_mut(subscription_id).ok_or_else(|| {
-            MessagingError::InvalidConfiguration(format!("unknown subscription {subscription_id}"))
-        })?;
-        queue.inflight.remove(&message.metadata.message_id);
-        message
-            .metadata
-            .headers
-            .insert("mmf-failure-reason".into(), reason.into());
-        message
-            .metadata
-            .headers
-            .insert("mmf-failed-at-ms".into(), now_ms.to_string());
-        if requeue && message.can_retry() {
-            message.retry_count = message.retry_count.saturating_add(1);
-            message.status = MessageStatus::Retry;
-            queue.pending.push_back(message);
-        } else {
-            message.status = MessageStatus::DeadLetter;
-            state.dead_letters.push(message);
-        }
-        Ok(())
-    }
-
-    fn capabilities(&self) -> TransportCapabilities {
-        TransportCapabilities {
-            patterns: vec![
-                MessagingPattern::PublishSubscribe,
-                MessagingPattern::WorkQueue,
-                MessagingPattern::Routing,
-                MessagingPattern::PointToPoint,
-                MessagingPattern::Broadcast,
-            ],
-            delivery_guarantees: vec![
-                DeliveryGuarantee::AtMostOnce,
-                DeliveryGuarantee::AtLeastOnce,
-            ],
-            features: [
-                TransportFeature::Ordering,
-                TransportFeature::Scheduling,
-                TransportFeature::BatchPublish,
-            ]
-            .into(),
-            maximum_message_bytes: self.config.max_message_bytes,
-        }
-    }
-
     async fn health(&self) -> Result<MessagingHealth, MessagingError> {
         let state = self.lock()?;
         let pending_messages = state.queues.values().map(|queue| queue.pending.len()).sum();
@@ -268,5 +156,97 @@ impl MessageTransport for MemoryTransport {
             dead_letters: state.dead_letters.len(),
             details: Vec::new(),
         })
+    }
+}
+
+#[async_trait]
+impl MessageConsumer for MemoryTransport {
+    async fn subscribe(&self, subscription: Subscription) -> Result<(), MessagingError> {
+        if subscription.id.trim().is_empty() || subscription.topic.trim().is_empty() {
+            return Err(MessagingError::InvalidConfiguration(
+                "subscription id and topic are required".into(),
+            ));
+        }
+        let mut state = self.connected()?;
+        if state.queues.contains_key(&subscription.id) {
+            return Err(MessagingError::Duplicate(subscription.id));
+        }
+        state.queues.insert(
+            subscription.id.clone(),
+            QueueState {
+                subscription,
+                pending: Vec::new(),
+                inflight: BTreeSet::new(),
+            },
+        );
+        Ok(())
+    }
+
+    async fn unsubscribe(&self, subscription_id: &str) -> Result<bool, MessagingError> {
+        Ok(self.connected()?.queues.remove(subscription_id).is_some())
+    }
+
+    async fn poll(
+        &self,
+        subscription_id: &str,
+        limit: usize,
+        now_ms: u64,
+    ) -> Result<Vec<Message>, MessagingError> {
+        let mut state = self.connected()?;
+        let queue = state.queue(subscription_id)?;
+        let mut candidates = std::mem::take(&mut queue.pending);
+        candidates.sort_by_key(|m| (std::cmp::Reverse(m.priority), m.metadata.created_at_ms));
+        let mut ready = Vec::new();
+        for mut message in candidates {
+            if ready.len() >= limit
+                || !message.metadata.is_due(now_ms)
+                || queue.inflight.contains(&message.metadata.message_id)
+            {
+                queue.pending.push(message);
+            } else if !message.metadata.is_expired(now_ms) {
+                message.status = MessageStatus::Processing;
+                queue.inflight.insert(message.metadata.message_id.clone());
+                ready.push(message);
+            }
+        }
+        Ok(ready)
+    }
+
+    async fn acknowledge(
+        &self,
+        subscription_id: &str,
+        message_id: &str,
+    ) -> Result<(), MessagingError> {
+        self.connected()?.finish(subscription_id, message_id)?;
+        Ok(())
+    }
+
+    async fn reject(
+        &self,
+        subscription_id: &str,
+        mut message: Message,
+        requeue: bool,
+        reason: &str,
+        now_ms: u64,
+    ) -> Result<(), MessagingError> {
+        let mut state = self.connected()?;
+        let queue = state.finish(subscription_id, &message.metadata.message_id)?;
+        message
+            .metadata
+            .headers
+            .insert("mmf-failure-reason".into(), reason.into());
+        message
+            .metadata
+            .headers
+            .insert("mmf-failed-at-ms".into(), now_ms.to_string());
+        if requeue && message.can_retry() {
+            message.retry_count = message.retry_count.saturating_add(1);
+            message.status = MessageStatus::Retry;
+            queue.pending.push(message);
+        } else {
+            message.status = MessageStatus::DeadLetter;
+            state.dead_letters.push(message);
+        }
+        Ok(())
     }
 }

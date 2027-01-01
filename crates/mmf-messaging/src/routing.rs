@@ -36,13 +36,10 @@ impl RoutingRule {
             MatchType::Suffix => message.routing_key.ends_with(&self.pattern),
             MatchType::Contains => message.routing_key.contains(&self.pattern),
             MatchType::Wildcard => wildcard_matches(&self.pattern, &message.routing_key),
-            MatchType::Headers => self.headers.iter().all(|(key, value)| {
-                message
-                    .metadata
-                    .headers
-                    .get(key)
-                    .is_some_and(|found| found == value)
-            }),
+            MatchType::Headers => self
+                .headers
+                .iter()
+                .all(|(key, value)| message.metadata.headers.get(key) == Some(value)),
         }
     }
 }

@@ -234,9 +234,7 @@ fn timestamp(ms: u64) -> Result<i64, MessagingError> {
 fn duplicate(error: &sqlx::Error) -> bool {
     error
         .as_database_error()
-        .and_then(sqlx::error::DatabaseError::code)
-        .as_deref()
-        == Some("23505")
+        .is_some_and(sqlx::error::DatabaseError::is_unique_violation)
 }
 fn storage(error: impl std::fmt::Display) -> MessagingError {
     MessagingError::Storage(error.to_string())

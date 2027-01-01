@@ -2324,7 +2324,6 @@ dependencies = [
  "apalis-postgres",
  "async-trait",
  "mmf-core",
- "mmf-observability",
  "mmf-resilience",
  "serde",
  "serde_json",
